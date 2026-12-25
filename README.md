@@ -1,6 +1,6 @@
 # dashboard-health
 
-Watches the four dashboards linked from [sriramdashboards.web.app](https://sriramdashboards.web.app) and shows their status at [sriramdashboards.web.app/health](https://sriramdashboards.web.app/health). The status also appears on each card of the links page.
+Watches the five dashboards linked from [sriramdashboards.web.app](https://sriramdashboards.web.app) and shows their status at [sriramdashboards.web.app/health](https://sriramdashboards.web.app/health). The status also appears on each card of the links page.
 
 ## The rule
 
@@ -25,6 +25,8 @@ Change the limits in `config.py` (`WINDOW_DAYS`, `CRITICAL_ABOVE`).
 | Page | The public page shows older data than was collected | Once a day |
 
 Release dates, weekends, federal holidays, and New York Stock Exchange holidays are taken into account, so a monthly or quarterly source is not late before its data exists. A check the monitor cannot make is listed as "Could not check" and does not count.
+
+The NRP GPU dashboard updates every minute, so it is counted by half hour. A half hour is one failure when 3 or more of its runs failed, when the GPU list was more than 15 minutes old, or when the list was empty. One failed run by itself does not count, because the next run replaces it a minute later. Change this with `BLIP_RUNS` and `NRP_LIMIT_MINUTES` in `config.py`.
 
 ## How it runs
 

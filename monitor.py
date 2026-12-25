@@ -89,6 +89,13 @@ class Check:
         first = self.known.get(event_id, {}).get("time")
         self.fail(f"{key}-{self.today}", kind, what, detail, when=first)
 
+    def fail_half_hourly(self, key: str, kind: str, what: str, detail: str = "") -> None:
+        """For live things checked every 5 minutes: at most one failure per half hour, so the
+        failure limits mean the same as when the check ran every 30 minutes."""
+        key = f"{key}-{rules.half_hour(self.now)}"
+        first = self.known.get(f"{self.app['id']}-{key}", {}).get("time")
+        self.fail(key, kind, what, detail, when=first, url=self.app["url"])
+
     def attempt(self, label: str, step) -> None:
         try:
             step()
@@ -113,23 +120,27 @@ class Check:
             problem, ms = f"No answer ({type(err).__name__})", None
         self.result["site"] = {"up": not problem, "ms": ms, "problem": problem}
         if problem:
-            # The check runs every 5 minutes; an outage counts at most once per half hour, so
-            # the failure limits mean the same as when the check ran every 30 minutes.
-            key = f"site-{self.now:%Y%m%dT%H}{'00' if self.now.minute < 30 else '30'}"
-            first = self.known.get(f"{self.app['id']}-{key}", {}).get("time")
-            self.fail(key, "site", "Website down", problem, when=first, url=self.app["url"])
+            self.fail_half_hourly("site", "site", "Website down", problem)
         return html
 
     # --------------------------------------------------------------- updates
     def updates(self) -> None:
         since = self.now - timedelta(days=config.WINDOW_DAYS)
+        repo = self.app.get("workflow_repo", self.app["repo"])
         for file, label, limit, weekdays in self.app["workflows"]:
-            path = f"{self.app['repo']}/actions/workflows/{file}/runs"
-            failed_total = 0
+            path = f"{repo}/actions/workflows/{file}/runs"
+            failed: list[dict] = []
             for conclusion in sorted(FAILED):
-                found = github(path, status=conclusion, created=f">={since:%Y-%m-%dT%H:%M:%SZ}", per_page=100)
-                for run in found["workflow_runs"]:
-                    failed_total += 1
+                for page in range(1, 11):       # GitHub lists at most 1,000 runs, 100 at a time
+                    found = github(path, status=conclusion, created=f">={since:%Y-%m-%dT%H:%M:%SZ}", per_page=100, page=page)["workflow_runs"]
+                    failed += found
+                    if len(found) < 100:
+                        break
+            if self.app.get("every_minute"):
+                for group in rules.busy_half_hours(failed, config.BLIP_RUNS):
+                    self.failed_run(group[0], label, count=len(group))
+            else:
+                for run in failed:
                     self.failed_run(run, label)
             good = github(path, status="success", per_page=1)["workflow_runs"]
             last = parse_time(good[0]["updated_at"]) if good else None
@@ -139,24 +150,30 @@ class Check:
                 if late:
                     detail = f"Last success {last.astimezone(ET):%b %-d, %-I:%M %p} ET" if last else "No successful run found"
                     self.fail_daily(f"late-{file}", "update", f"{label} has stopped", detail)
-            self.result["updates"].append({"label": label, "last_success": iso(last) if last else None, "failed": failed_total,
-                                           "late": late, "url": f"https://github.com/{config.OWNER}/{self.app['repo']}/actions/workflows/{file}"})
+            self.result["updates"].append({"label": label, "last_success": iso(last) if last else None, "failed": len(failed),
+                                           "late": late, "url": f"https://github.com/{config.OWNER}/{repo}/actions/workflows/{file}"})
         self.runs_read = True
 
-    def failed_run(self, run: dict, label: str) -> None:
-        key = f"run-{run['id']}"
-        detail = self.known.get(f"{self.app['id']}-{key}", {}).get("detail")
+    def failed_run(self, run: dict, label: str, count: int = 1) -> None:
+        """One failed run, or `count` failed runs in the same half hour, starting with `run`."""
+        # Every-minute dashboards share one id per half hour, so failed runs and the late list
+        # they cause are one failure, not two.
+        key = f"half-{rules.half_hour(parse_time(run['created_at']))}" if self.app.get("every_minute") else f"run-{run['id']}"
+        repo = self.app.get("workflow_repo", self.app["repo"])
+        before = self.known.get(f"{self.app['id']}-{key}", {})
+        detail = before.get("detail") if before.get("kind") == "update" else None
         if not detail:
             detail = "The run stopped before finishing"
             try:
-                jobs = github(f"{self.app['repo']}/actions/runs/{run['id']}/jobs")["jobs"]
+                jobs = github(f"{repo}/actions/runs/{run['id']}/jobs")["jobs"]
                 steps = [s["name"] for j in jobs for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
                 if steps:
                     generic = steps[0].startswith("Mark the run failed")
                     detail = "A data source could not be collected" if generic else f"Failed at: {steps[0]}"
             except requests.RequestException:
                 pass
-        self.fail(key, "update", f"{label} failed", detail, when=run["created_at"], url=run["html_url"])
+        what = f"{label} failed" + (f" {count} times in half an hour" if count > 1 else "")
+        self.fail(key, "update", what, detail, when=run["created_at"], url=run["html_url"])
 
     # ------------------------------------------------------------------ data
     def source(self, label: str, period: str, current: bool | None, expected: str, key: str) -> None:
@@ -256,6 +273,25 @@ class Check:
         self.source("Live prices", shown, current, f"Within {limit} minutes" if limit else "Paused until the next weekday session", "live")
         if kept and limit:
             self.fail_daily("live-kept", "data", "Live prices missing for some indices", ", ".join(kept))
+
+    def data_nrp(self, html: str | None) -> None:
+        """The GPU list is published every minute, so its age says whether updates arrive. When
+        NRP itself does not answer, the runs still succeed and only the age gives it away."""
+        live = get(self.app["url"] + "data.json", headers={"Cache-Control": "no-cache"}).json()
+        checked = parse_time(live["checked_at"])
+        minutes = (datetime.now(UTC) - checked).total_seconds() / 60
+        shown = f"{checked.astimezone(ET):%Y-%m-%d %H:%M} ET"
+        fresh = minutes <= config.NRP_LIMIT_MINUTES
+        self.result["data"].append({"label": "Free GPU list", "latest": shown, "current": fresh,
+                                    "expected": f"Within {config.NRP_LIMIT_MINUTES} minutes"})
+        if not fresh:
+            self.fail_half_hourly("half", "data", "Free GPU list: data is late", f"Newest is {shown}")
+        idle = live["gpus_free"] + sum(live["not_usable"].values())
+        self.result["data"].append({"label": "Idle GPUs found on NRP", "latest": str(idle), "current": idle > 0, "expected": "More than 0"})
+        if fresh and not idle:
+            self.fail_half_hourly("half", "data", "The GPU list is empty", "NRP answered without any idle GPUs")
+        # The page reads this same file, so a fresh file is a fresh page.
+        self.result["publish"] = {"current": fresh, "shown": shown, "collected": shown}
 
     # -------------------------------------------------------------- all of it
     def run(self) -> None:

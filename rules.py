@@ -39,6 +39,20 @@ def in_window(events: list[dict], now: datetime) -> list[dict]:
     return sorted((e for e in events if start < parse_time(e["time"]) <= now), key=lambda e: e["time"], reverse=True)
 
 
+def half_hour(when: datetime) -> str:
+    """The half hour a time falls in, as an id: 20261225T0630."""
+    when = when.astimezone(UTC)
+    return f"{when:%Y%m%dT%H}{'00' if when.minute < 30 else '30'}"
+
+
+def busy_half_hours(runs: list[dict], at_least: int) -> list[list[dict]]:
+    """Failed runs grouped by half hour (oldest run first), leaving out groups that are too small."""
+    groups: dict[str, list[dict]] = {}
+    for run in sorted(runs, key=lambda r: r["created_at"]):
+        groups.setdefault(half_hour(parse_time(run["created_at"])), []).append(run)
+    return [group for group in groups.values() if len(group) >= at_least]
+
+
 def improves_at(events: list[dict]) -> str | None:
     """When the color gets better by itself if nothing else fails (events newest first)."""
     if not events:

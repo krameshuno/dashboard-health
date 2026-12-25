@@ -60,3 +60,10 @@ def test_live_prices_only_judged_on_schedule():
     at = lambda *a: rules.live_prices_limit(datetime(*a, tzinfo=timezone.utc))
     assert at(2026, 12, 24, 15, 0) == 20
     assert at(2026, 12, 24, 23, 0) is None and at(2026, 12, 26, 15, 0) is None and at(2026, 12, 28, 0, 5) is None
+
+
+def test_every_minute_failures_count_by_half_hour():
+    run = lambda minute: {"id": minute, "created_at": f"2026-12-25T06:{minute:02d}:04Z"}
+    groups = rules.busy_half_hours([run(m) for m in (59, 2, 31, 32, 33, 40)], 3)     # one alone at :02
+    assert [[r["id"] for r in g] for g in groups] == [[31, 32, 33, 40, 59]]
+    assert rules.half_hour(datetime(2026, 12, 25, 6, 29, tzinfo=timezone.utc)) == "20261225T0600"

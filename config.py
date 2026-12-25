@@ -89,7 +89,24 @@ APPS = [
         "workflows": [("update_data.yml", "Data update", 26, True)],
         "data": "stocks",
     },
+    {
+        "id": "nrp",
+        "name": "NRP GPU",
+        "url": "https://nrp-gpus.web.app/",
+        "repo": "nrp-gpu-dashboard",
+        "marker": "NRP GPUs available now",
+        # Its workflow lives in the repository that holds the Firebase secret.
+        "workflow_repo": "krameshuno.github.io",
+        "every_minute": True,       # failed runs are counted by half hour, see BLIP_RUNS
+        "workflows": [("nrp_gpus.yml", "GPU list update", None, False)],
+        "data": "nrp",
+    },
 ]
 
 STOCK_LIVE_URL = "https://stock-indices-live.sriram882004.workers.dev/quotes"
 STOCK_INDEX_COUNT = 8
+
+# An every-minute update that fails once is replaced a minute later, so for those dashboards a
+# half hour counts as one failure when at least this many of its runs failed.
+BLIP_RUNS = 3
+NRP_LIMIT_MINUTES = 15      # the list is late when it is older than this
