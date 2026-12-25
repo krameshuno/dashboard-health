@@ -92,7 +92,7 @@ APPS = [
     {
         "id": "nrp",
         "name": "NRP GPU",
-        "url": "https://nrp-gpus.web.app/",
+        "url": "https://checkavailgpus.web.app/",
         "repo": "nrp-gpu-dashboard",
         "marker": "NRP GPUs available now",
         # Its workflow lives in the repository that holds the Firebase secret.
