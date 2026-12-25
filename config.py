@@ -88,7 +88,7 @@ APPS = [
     },
     {
         "id": "stocks",
-        "schedule": [("*/30 8-18 * * 1-5", "ET"), ("* 13-21 * * 1-5", "UTC"), ("*/5 0-12 * * 1-5", "UTC")],
+        "schedule": [("0 18,20 * * 1-5", "ET"), ("* 13-21 * * 1-5", "UTC"), ("*/5 0-12 * * 1-5", "UTC")],
         "name": "Stock Indices",
         "url": "https://world-stock-indices.web.app/",
         "repo": "stock-indices-dashboard",
