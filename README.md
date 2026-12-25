@@ -1,2 +1,50 @@
 # dashboard-health
-Health monitor for the dashboards at sriramdashboards.web.app
+
+Watches the four dashboards linked from [sriramdashboards.web.app](https://sriramdashboards.web.app) and shows their status at [sriramdashboards.web.app/health](https://sriramdashboards.web.app/health). The status also appears on each card of the links page.
+
+## The rule
+
+The monitor counts each dashboard's failures over the last 5 days.
+
+| Status | Failures in 5 days |
+|---|---|
+| Healthy (green) | 0 |
+| Warning (yellow) | 1 to 10 |
+| Critical (red) | more than 10 |
+
+Change the limits in `config.py` (`WINDOW_DAYS`, `CRITICAL_ABOVE`).
+
+## What counts as a failure
+
+| Check | Counts when | How often |
+|---|---|---|
+| Website | The page does not open, or opens without the dashboard in it, after three tries | Every check |
+| Updates | A GitHub Actions update or publishing run fails | Every failed run |
+| Schedule | Updates stop succeeding for longer than the limit in `config.py` | Once a day |
+| Data | A source is older than its publisher's normal release date allows | Once a day per source |
+| Page | The public page shows older data than was collected | Once a day |
+
+Release dates, weekends, federal holidays, and New York Stock Exchange holidays are taken into account, so a monthly or quarterly source is not late before its data exists. A check the monitor cannot make is listed as "Could not check" and does not count.
+
+## How it runs
+
+The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 30 minutes. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late. An outside timer such as cron-job.org can start the same workflow on time.
+
+## Health collection
+
+History is kept in Cloud Firestore, project `krameshuno-dashboards`, closed to the public.
+
+| Collection | Contents |
+|---|---|
+| `health` | Current status of each dashboard |
+| `health_failures` | One document per failure |
+| `health_checks` | One document per day with every check: status, website up, response time |
+
+## Files
+
+- `config.py`: the dashboards, their sources, and the limits
+- `rules.py`: the color rule and the "is this data late?" rules
+- `monitor.py`: the checks
+- `store.py`: Firestore
+- `site/index.html`: the health page
+- `tests/`: run `python -m pytest tests`

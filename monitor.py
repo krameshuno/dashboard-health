@@ -1,0 +1,301 @@
+"""Check every dashboard, record the result in Firebase, and write the health page's data.
+
+    python monitor.py OUT_FILE
+
+For each dashboard it asks four questions:
+    site      does the page open and show what it should?
+    update    did any update or publishing run fail, and is the schedule still running?
+    data      is each source as new as its publisher allows?
+    publish   does the public page show the data that was collected?
+Every "no" is one failure. rules.status_for turns the last five days of failures into a color.
+
+A check the monitor could not make (for example GitHub did not answer) is "unknown" and
+never counts against a dashboard.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime, timedelta
+
+import requests
+
+import config
+import rules
+import store
+from rules import ET, UTC, iso, parse_time
+
+RAW = "https://raw.githubusercontent.com"
+API = "https://api.github.com"
+FAILED = {"failure", "timed_out", "startup_failure"}
+# Pause between tries, so a short network hiccup is not counted as an outage.
+RETRY_SECONDS = float(os.environ.get("RETRY_SECONDS", "10"))
+
+session = requests.Session()
+session.headers["User-Agent"] = "dashboard-health-monitor"
+
+
+def get(url: str, tries: int = 3, **kwargs) -> requests.Response:
+    error: Exception | None = None
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(RETRY_SECONDS)
+        try:
+            response = session.get(url, timeout=30, **kwargs)
+            response.raise_for_status()
+            return response
+        except requests.RequestException as err:
+            error = err
+    raise error
+
+
+def github(path: str, **params) -> dict:
+    headers = {"Accept": "application/vnd.github+json"}
+    if token := os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+    return get(f"{API}/repos/{config.OWNER}/{path}", params=params, headers=headers).json()
+
+
+def raw(repo: str, path: str) -> str:
+    return get(f"{RAW}/{config.OWNER}/{repo}/main/{path}").text
+
+
+class Check:
+    """Collects one dashboard's results."""
+
+    def __init__(self, app: dict, now: datetime, known: dict[str, dict]):
+        self.app, self.now, self.known = app, now, known
+        self.today = now.astimezone(ET).date()
+        self.events: dict[str, dict] = {}
+        self.runs_read = False
+        self.result = {"id": app["id"], "name": app["name"], "url": app["url"],
+                       "repo_url": f"https://github.com/{config.OWNER}/{app['repo']}",
+                       "site": {}, "updates": [], "data": [], "publish": {}, "unknown": []}
+
+    def fail(self, key: str, kind: str, what: str, detail: str = "", when: str | None = None, url: str = "") -> None:
+        event_id = f"{self.app['id']}-{key}"
+        self.events[event_id] = {"id": event_id, "app": self.app["id"], "kind": kind, "what": what,
+                                 "detail": detail, "time": when or iso(self.now), "url": url}
+
+    def fail_daily(self, key: str, kind: str, what: str, detail: str = "") -> None:
+        """For something that stays wrong: one failure per day, not one per check."""
+        event_id = f"{self.app['id']}-{key}-{self.today}"
+        first = self.known.get(event_id, {}).get("time")
+        self.fail(f"{key}-{self.today}", kind, what, detail, when=first)
+
+    def attempt(self, label: str, step) -> None:
+        try:
+            step()
+        except Exception as err:            # the monitor's own trouble is not the dashboard's
+            print(f"  {self.app['id']}: could not check {label}: {type(err).__name__}: {err}")
+            self.result["unknown"].append(label)
+
+    # ------------------------------------------------------------------ site
+    def site(self) -> str | None:
+        """Open the page like a visitor. Returns its HTML when it is up."""
+        started, problem, html = time.monotonic(), "", None
+        try:
+            response = get(self.app["url"], headers={"Cache-Control": "no-cache"})
+            if self.app["marker"] in response.text:
+                html = response.text
+            else:
+                problem = "The page opened without the dashboard in it"
+            ms = int(response.elapsed.total_seconds() * 1000)
+        except requests.HTTPError as err:
+            problem, ms = f"The server answered {err.response.status_code}", None
+        except requests.RequestException as err:
+            problem, ms = f"No answer ({type(err).__name__})", None
+        self.result["site"] = {"up": not problem, "ms": ms, "problem": problem}
+        if problem:
+            self.fail(f"site-{self.now:%Y%m%dT%H%M}", "site", "Website down", problem, url=self.app["url"])
+        return html
+
+    # --------------------------------------------------------------- updates
+    def updates(self) -> None:
+        since = self.now - timedelta(days=config.WINDOW_DAYS)
+        for file, label, limit, weekdays in self.app["workflows"]:
+            path = f"{self.app['repo']}/actions/workflows/{file}/runs"
+            failed_total = 0
+            for conclusion in sorted(FAILED):
+                found = github(path, status=conclusion, created=f">={since:%Y-%m-%dT%H:%M:%SZ}", per_page=100)
+                for run in found["workflow_runs"]:
+                    failed_total += 1
+                    self.failed_run(run, label)
+            good = github(path, status="success", per_page=1)["workflow_runs"]
+            last = parse_time(good[0]["updated_at"]) if good else None
+            late = False
+            if limit:
+                late = not last or rules.hours_since(last, self.now, weekdays) > limit
+                if late:
+                    detail = f"Last success {last.astimezone(ET):%b %-d, %-I:%M %p} ET" if last else "No successful run found"
+                    self.fail_daily(f"late-{file}", "update", f"{label} has stopped", detail)
+            self.result["updates"].append({"label": label, "last_success": iso(last) if last else None, "failed": failed_total,
+                                           "late": late, "url": f"https://github.com/{config.OWNER}/{self.app['repo']}/actions/workflows/{file}"})
+        self.runs_read = True
+
+    def failed_run(self, run: dict, label: str) -> None:
+        key = f"run-{run['id']}"
+        detail = self.known.get(f"{self.app['id']}-{key}", {}).get("detail")
+        if not detail:
+            detail = "The run stopped before finishing"
+            try:
+                jobs = github(f"{self.app['repo']}/actions/runs/{run['id']}/jobs")["jobs"]
+                steps = [s["name"] for j in jobs for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
+                if steps:
+                    generic = steps[0].startswith("Mark the run failed")
+                    detail = "A data source could not be collected" if generic else f"Failed at: {steps[0]}"
+            except requests.RequestException:
+                pass
+        self.fail(key, "update", f"{label} failed", detail, when=run["created_at"], url=run["html_url"])
+
+    # ------------------------------------------------------------------ data
+    def source(self, label: str, period: str, current: bool | None, expected: str, key: str) -> None:
+        self.result["data"].append({"label": label, "latest": period, "expected": expected, "current": current})
+        if current is False:
+            self.fail_daily(f"data-{key}", "data", f"{label}: data is late", f"Newest is {period}; expected {expected[0].lower() + expected[1:]}")
+
+    def page_matches(self, matches: bool, shown: str, collected: str) -> None:
+        self.result["publish"] = {"current": matches, "shown": shown, "collected": collected}
+        if not matches:
+            self.fail_daily("publish", "publish", "The page shows older data than was collected",
+                            f"Page: {shown}; collected: {collected}")
+
+    def data_metadata(self, sources: list, html: str | None) -> None:
+        """Econ and Buffett record each source's newest period in data/metadata.json."""
+        meta = json.loads(raw(self.app["repo"], "data/metadata.json"))
+        for key, label, kind, limit in sources:
+            period = meta.get(key, {}).get("latest_period")
+            if not period:
+                self.source(label, "none", False, "Some data", key)
+                continue
+            current, expected = rules.judge(kind, limit, period, self.today)
+            self.source(label, period, current, expected, key)
+        if html is None:
+            return
+        collected = max(parse_time(m["updated_at"]) for m in meta.values() if m.get("updated_at"))
+        settled = self.now - collected > timedelta(hours=2)      # publishing takes a few minutes
+        if self.app["id"] == "econ":
+            shown = re.search(r"Data last updated (\d{4}-\d\d-\d\d \d\d:\d\d UTC)", html).group(1)
+            matches = parse_time(shown) >= collected
+        else:
+            shown = re.search(r"Built (\d{4}-\d\d-\d\d) from", html).group(1)
+            matches = shown >= f"{collected:%Y-%m-%d}"
+        self.page_matches(matches or not settled, shown, f"{collected:%Y-%m-%d %H:%M} UTC")
+
+    def data_econ(self, html: str | None) -> None:
+        self.data_metadata(config.ECON_SOURCES, html)
+
+    def data_buffett(self, html: str | None) -> None:
+        self.data_metadata(config.BUFFETT_SOURCES, html)
+
+    def data_afise(self, html: str | None) -> None:
+        last = json.loads(raw(self.app["repo"], "data/last_run.json"))
+        stamp = datetime.strptime(last["date"], "%Y-%m-%d %H:%M").replace(tzinfo=ET)
+        hours = (self.now - stamp).total_seconds() / 3600
+        self.source("AFISE classes and registrations", last["date"] + " ET", hours <= 14, "Within 14 hours", "afise")
+        # A failed collection keeps the old data and does not fail its run, so read it here.
+        if last.get("failed"):
+            self.fail(f"collect-{stamp:%Y%m%dT%H%M}", "data", "Enrollment collection failed",
+                      "Semesters: " + ", ".join(last["failed"]), when=iso(stamp))
+        terms = json.loads(raw(self.app["repo"], "data/terms.json"))
+        newest = max((t for t in terms.values() if t.get("available") and t.get("last_snapshot")),
+                     key=lambda t: t["last_snapshot"], default=None)
+        if newest:
+            slug = next(k for k, v in terms.items() if v is newest).split()
+            text = raw(self.app["repo"], f"data/university/{slug[1]}-{slug[0].lower()}.csv")
+            day = max(row["date"] for row in csv.DictReader(io.StringIO(text)))
+            age = (self.today - datetime.fromisoformat(day).date()).days
+            self.source("University-wide registrations", day, age <= 2, "Within 2 days", "university")
+        if html is None:
+            return
+        shown = re.search(r'"generated":\s*"([\d-]+ [\d:]+)"', html).group(1)
+        built = datetime.strptime(shown, "%Y-%m-%d %H:%M").replace(tzinfo=ET)
+        self.page_matches(built >= stamp - timedelta(hours=4), f"{shown} ET", f"{last['date']} ET")
+
+    def data_stocks(self, html: str | None) -> None:
+        def newest(text: str) -> dict[str, tuple[str, str]]:
+            out: dict[str, tuple[str, str]] = {}
+            for row in csv.DictReader(io.StringIO(text)):
+                if row["date"] >= out.get(row["symbol"], ("", ""))[0]:
+                    out[row["symbol"]] = (row["date"], row["name"])
+            return out
+
+        saved = newest(raw(self.app["repo"], "data/indices.csv"))
+        for symbol, (day, name) in sorted(saved.items(), key=lambda kv: kv[1][1]):
+            american = symbol in ("^GSPC", "^DJI", "^IXIC")
+            current, expected = rules.judge("nyse_days" if american else "weekdays", 0 if american else 6, day, self.today)
+            self.source(name, day, current, expected, symbol.strip("^").lower())
+        if len(saved) < config.STOCK_INDEX_COUNT:
+            self.source("Number of indices", str(len(saved)), False, f"All {config.STOCK_INDEX_COUNT}", "count")
+        if html is not None:
+            page = max(d for d, _ in newest(get(self.app["url"] + "data/indices.csv").text).values())
+            repo = max(d for d, _ in saved.values())
+            days_behind = (datetime.fromisoformat(repo) - datetime.fromisoformat(page)).days
+            # GitHub Pages can publish a new day a few minutes after it is committed.
+            self.page_matches(days_behind <= 0 or (days_behind == 1 and repo == str(self.today)), page, repo)
+        self.attempt("live prices", self.live_prices)
+
+    def live_prices(self) -> None:
+        limit = rules.live_prices_limit(self.now)
+        live = get(config.STOCK_LIVE_URL).json()
+        checked = parse_time(live["checkedAt"])
+        minutes = (datetime.now(UTC) - checked).total_seconds() / 60
+        kept = [n.split(":")[0] for n in live.get("notes", []) if "keeping the last saved price" in n]
+        current = None if limit is None else minutes <= limit and len(live["quotes"]) >= config.STOCK_INDEX_COUNT
+        shown = f"{checked.astimezone(ET):%Y-%m-%d %H:%M} ET"
+        self.source("Live prices", shown, current, f"Within {limit} minutes" if limit else "Paused until the next weekday session", "live")
+        if kept and limit:
+            self.fail_daily("live-kept", "data", "Live prices missing for some indices", ", ".join(kept))
+
+    # -------------------------------------------------------------- all of it
+    def run(self) -> None:
+        html = self.site()
+        self.attempt("update runs", self.updates)
+        self.attempt("data", lambda: getattr(self, f"data_{self.app['data']}")(html))
+
+
+def summarize(check: Check, now: datetime) -> dict:
+    """Combine this check's failures with the ones already on record, and pick the color."""
+    record = {k: e for k, e in check.known.items()
+              # GitHub is the authority on runs: a run that passed on a retry stops counting.
+              if not (check.runs_read and "-run-" in k)}
+    record.update(check.events)
+    failures = rules.in_window(list(record.values()), now)
+    return {**check.result, "status": rules.status_for(len(failures)), "failures_5d": len(failures),
+            "per_day": rules.per_day(failures, now), "improves_at": rules.improves_at(failures),
+            "failures": failures}
+
+
+def main(out_file: str) -> int:
+    now = datetime.now(UTC)
+    since = iso(now - timedelta(days=config.WINDOW_DAYS))
+    known, source = store.load_failures(since)
+    apps = []
+    for app in config.APPS:
+        check = Check(app, now, {k: e for k, e in known.items() if e["app"] == app["id"]})
+        check.run()
+        apps.append(summarize(check, now))
+        a = apps[-1]
+        print(f"{a['name']}: {a['status']} ({a['failures_5d']} failures in {config.WINDOW_DAYS} days), "
+              f"site {'up' if a['site']['up'] else 'DOWN'}" + (f", unknown: {', '.join(a['unknown'])}" if a["unknown"] else ""))
+    try:
+        hub_up = "dashboards" in get(config.HUB_URL).text.lower()
+    except requests.RequestException:
+        hub_up = False
+    document = {"checked_at": iso(now), "window_days": config.WINDOW_DAYS, "critical_above": config.CRITICAL_ABOVE,
+                "hub_up": hub_up, "apps": apps}
+    saved = store.save(document, now)
+    print(f"History read from {source}; health collection {'updated' if saved else 'NOT updated'}.")
+    with open(out_file, "w", encoding="utf-8") as handle:
+        json.dump(document, handle, separators=(",", ":"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]))

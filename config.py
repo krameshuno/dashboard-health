@@ -1,0 +1,95 @@
+"""What the monitor watches, and the rule that turns failures into a color.
+
+To watch another dashboard, add an entry to APPS. Nothing else needs to change.
+"""
+
+WINDOW_DAYS = 5         # failures older than this no longer count
+CRITICAL_ABOVE = 10     # more than this many failures in the window = Critical
+
+HUB_URL = "https://sriramdashboards.web.app/"
+OWNER = "krameshuno"
+
+# Each source says how to judge whether its newest data is as new as it should be.
+# Limits leave room for normal publication delays and moved release dates.
+#   monthly          the previous month is expected from this day of the month
+#   month_start      the current month is expected from this day of the month
+#   quarterly        a quarter is expected this many days after it ends
+#   federal_days     at most this many U.S. working days behind
+#   nyse_days        at most this many missed New York trading days
+#   weekdays         at most this many weekdays behind (exchanges with other holidays)
+#   age_days         at most this many days old
+#   on_publish       changes only when the publisher releases something; shown, never late
+ECON_SOURCES = [
+    ("bls", "Jobs and inflation (BLS)", "monthly", 20),
+    ("claims", "Weekly jobless claims", "age_days", 14),
+    ("rates", "Interest rates (FRED)", "federal_days", 5),
+    ("treasury_curve", "Treasury yield curve", "federal_days", 3),
+    ("debt", "Federal debt", "federal_days", 5),
+    ("bea_gdp", "GDP (BEA)", "quarterly", 45),
+    ("bea_industry", "GDP by industry (BEA)", "quarterly", 110),
+    ("debt_gdp", "Debt as a share of GDP", "quarterly", 110),
+    ("valuation", "Buffett Indicator inputs", "quarterly", 100),
+]
+BUFFETT_SOURCES = [
+    ("prices", "Stock prices", "nyse_days", 0),
+    ("market", "Market data (FRED)", "federal_days", 5),
+    ("damodaran_erp", "Equity risk premium (Damodaran)", "month_start", 15),
+    ("berkshire", "Berkshire holdings (13F)", "quarterly", 55),
+    ("fundamentals", "Company 10-K filings (SEC)", "on_publish", None),
+    ("damodaran_industries", "Industry averages (Damodaran)", "on_publish", None),
+]
+
+APPS = [
+    {
+        "id": "afise",
+        "name": "BSU Enrollment",
+        "url": "https://afise-enrollment.web.app/",
+        "repo": "bsu-enrollment-dashboard",
+        "marker": "AFISE dashboard",
+        # (workflow file, label, hours allowed since the last success, weekdays only)
+        # None = failures count, but there is no fixed schedule to be late for.
+        "workflows": [
+            ("update_enrollment.yml", "Enrollment update", 6, False),
+            ("university_enrollment.yml", "University-wide update", 30, False),
+            ("final_enrollment.yml", "Final enrollment check", None, False),
+            ("firebase_hosting.yml", "Page publishing", None, False),
+        ],
+        "data": "afise",
+    },
+    {
+        "id": "econ",
+        "name": "Econ",
+        "url": "https://useconomy.web.app/",
+        "repo": "econ-dashboard",
+        "marker": "Jobs, Inflation",
+        "workflows": [
+            ("update_data.yml", "Data update", 26, True),
+            ("build_site.yml", "Page publishing", None, False),
+        ],
+        "data": "econ",
+    },
+    {
+        "id": "buffett",
+        "name": "Buffett",
+        "url": "https://buffett-value-check.web.app/",
+        "repo": "buffett-dashboard",
+        "marker": "Buffett Stock Dashboard",
+        "workflows": [
+            ("update_data.yml", "Data update", 26, True),
+            ("build_site.yml", "Page publishing", None, False),
+        ],
+        "data": "buffett",
+    },
+    {
+        "id": "stocks",
+        "name": "Stock Indices",
+        "url": "https://krameshuno.github.io/stock-indices-dashboard/",
+        "repo": "stock-indices-dashboard",
+        "marker": "Stock Indices Dashboard",
+        "workflows": [("update_data.yml", "Data update", 26, True)],
+        "data": "stocks",
+    },
+]
+
+STOCK_LIVE_URL = "https://stock-indices-live.sriram882004.workers.dev/quotes"
+STOCK_INDEX_COUNT = 8
