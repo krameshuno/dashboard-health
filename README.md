@@ -18,7 +18,7 @@ Change the limits in `config.py` (`WINDOW_DAYS`, `CRITICAL_ABOVE`).
 
 | Check | Counts when | How often |
 |---|---|---|
-| Website | The page does not open, or opens without the dashboard in it, after three tries | Every check |
+| Website | The page does not open, or opens without the dashboard in it, after three tries | Once per half hour |
 | Updates | A GitHub Actions update or publishing run fails | Every failed run |
 | Schedule | Updates stop succeeding for longer than the limit in `config.py` | Once a day |
 | Data | A source is older than its publisher's normal release date allows | Once a day per source |
@@ -28,7 +28,7 @@ Release dates, weekends, federal holidays, and New York Stock Exchange holidays 
 
 ## How it runs
 
-The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 30 minutes. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late. An outside timer such as cron-job.org can start the same workflow on time.
+The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 10 minutes, started by cron-job.org, with GitHub's own schedule every 30 minutes as a backup. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late, so cron-job.org starts the workflow on time. A website outage counts at most once per half hour, so the failure limits mean the same at any check frequency.
 
 ## Health collection
 

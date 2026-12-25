@@ -113,7 +113,11 @@ class Check:
             problem, ms = f"No answer ({type(err).__name__})", None
         self.result["site"] = {"up": not problem, "ms": ms, "problem": problem}
         if problem:
-            self.fail(f"site-{self.now:%Y%m%dT%H%M}", "site", "Website down", problem, url=self.app["url"])
+            # The check runs every 10 minutes; an outage counts at most once per half hour, so
+            # the failure limits mean the same as when the check ran every 30 minutes.
+            key = f"site-{self.now:%Y%m%dT%H}{'00' if self.now.minute < 30 else '30'}"
+            first = self.known.get(f"{self.app['id']}-{key}", {}).get("time")
+            self.fail(key, "site", "Website down", problem, when=first, url=self.app["url"])
         return html
 
     # --------------------------------------------------------------- updates

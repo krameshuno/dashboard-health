@@ -15,6 +15,8 @@
   a:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
   h1 { font-size: 2.2rem; line-height: 1.2; margin: 12px 0 4px; }
   .muted { color: var(--muted); }
+  .live { color: var(--muted); } .live.on::before { content: "●"; color: #24a148; margin-right: 6px; }
+  .live.off::before { content: "●"; color: #6f6f6f; margin-right: 6px; }
   #checked { margin: 0; }
   .notice { border: 1px solid var(--warning); border-radius: 8px; padding: 10px 14px; margin: 20px 0 0; }
   .rule { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 24px 0; padding: 0; list-style: none; font-size: .95rem; color: var(--muted); }
@@ -128,7 +130,10 @@ function render(data) {
   const count = s => data.apps.filter(a => a.status === s).length;
   const bad = [["critical", "critical"], ["warning", "with warnings"]].filter(([s]) => count(s)).map(([s, words]) => `${count(s)} ${words}`);
   $("headline").textContent = bad.length ? `Dashboard health: ${bad.join(", ")}` : "All dashboards are healthy";
-  $("checked").textContent = `Checked ${ago(data.checked_at)}, ${when(data.checked_at)} ET`;
+  const fresh = Date.now() - new Date(data.checked_at) < 30 * 60 * 1000;   // runs every 10 minutes
+  $("checked").textContent = `Last checked ${when(data.checked_at)} ET (${ago(data.checked_at)}) · checks every 10 minutes`;
+  $("checked").className = "live " + (fresh ? "on" : "off");
+  $("checked").title = fresh ? "The health check ran on schedule" : "The health check has not run in the last 30 minutes";
   const old = Date.now() - new Date(data.checked_at) > 3 * 3600 * 1000;
   $("notice").hidden = !old;
   if (old) $("notice").textContent = "The health check itself has not run for over three hours, so this page may be out of date.";
@@ -150,7 +155,7 @@ async function load() {
   }
 }
 load();
-setInterval(load, 5 * 60 * 1000);
+setInterval(load, 2 * 60 * 1000);   // the check runs every 10 minutes
 </script>
 </body>
 </html>
