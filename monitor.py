@@ -136,7 +136,7 @@ class Check:
                     failed += found
                     if len(found) < 100:
                         break
-            if self.app.get("every_minute"):
+            if self.app.get("frequent"):
                 for group in rules.busy_half_hours(failed, config.BLIP_RUNS):
                     self.failed_run(group[0], label, count=len(group))
             else:
@@ -156,9 +156,9 @@ class Check:
 
     def failed_run(self, run: dict, label: str, count: int = 1) -> None:
         """One failed run, or `count` failed runs in the same half hour, starting with `run`."""
-        # Every-minute dashboards share one id per half hour, so failed runs and the late list
+        # Frequently updated dashboards share one id per half hour, so failed runs and the late list
         # they cause are one failure, not two.
-        key = f"half-{rules.half_hour(parse_time(run['created_at']))}" if self.app.get("every_minute") else f"run-{run['id']}"
+        key = f"half-{rules.half_hour(parse_time(run['created_at']))}" if self.app.get("frequent") else f"run-{run['id']}"
         repo = self.app.get("workflow_repo", self.app["repo"])
         before = self.known.get(f"{self.app['id']}-{key}", {})
         detail = before.get("detail") if before.get("kind") == "update" else None
@@ -275,7 +275,7 @@ class Check:
             self.fail_daily("live-kept", "data", "Live prices missing for some indices", ", ".join(kept))
 
     def data_nrp(self, html: str | None) -> None:
-        """The GPU list is published every minute, so its age says whether updates arrive. When
+        """The GPU list is published every 5 minutes, so its age says whether updates arrive. When
         NRP itself does not answer, the runs still succeed and only the age gives it away."""
         live = get(self.app["url"] + "data.json", headers={"Cache-Control": "no-cache"}).json()
         checked = parse_time(live["checked_at"])

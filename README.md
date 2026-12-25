@@ -26,7 +26,7 @@ Change the limits in `config.py` (`WINDOW_DAYS`, `CRITICAL_ABOVE`).
 
 Release dates, weekends, federal holidays, and New York Stock Exchange holidays are taken into account, so a monthly or quarterly source is not late before its data exists. A check the monitor cannot make is listed as "Could not check" and does not count.
 
-The NRP GPU dashboard updates every minute, so it is counted by half hour. A half hour is one failure when 3 or more of its runs failed, when the GPU list was more than 15 minutes old, or when the list was empty. One failed run by itself does not count, because the next run replaces it a minute later. Change this with `BLIP_RUNS` and `NRP_LIMIT_MINUTES` in `config.py`.
+The NRP GPU dashboard updates every 5 minutes, so it is counted by half hour. A half hour is one failure when 3 or more of its runs failed, when the GPU list was more than 15 minutes old, or when the list was empty. One failed run by itself does not count, because the next run replaces it 5 minutes later. Change this with `BLIP_RUNS` and `NRP_LIMIT_MINUTES` in `config.py`.
 
 ## How it runs
 
