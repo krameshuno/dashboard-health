@@ -131,9 +131,9 @@ function render(data) {
   const bad = [["critical", "critical"], ["warning", "with warnings"]].filter(([s]) => count(s)).map(([s, words]) => `${count(s)} ${words}`);
   $("headline").textContent = bad.length ? `Dashboard health: ${bad.join(", ")}` : "All dashboards are healthy";
   const fresh = Date.now() - new Date(data.checked_at) < 30 * 60 * 1000;   // runs every 10 minutes
-  $("checked").textContent = `Last checked ${when(data.checked_at)} ET (${ago(data.checked_at)}) · checks every 10 minutes`;
+  $("checked").textContent = `Last checked ${when(data.checked_at)} ET (${ago(data.checked_at)}) · checks every 5 minutes`;
   $("checked").className = "live " + (fresh ? "on" : "off");
-  $("checked").title = fresh ? "The health check ran on schedule" : "The health check has not run in the last 30 minutes";
+  $("checked").title = fresh ? "The health check ran on schedule" : "The health check has not run in the last 15 minutes";
   const old = Date.now() - new Date(data.checked_at) > 3 * 3600 * 1000;
   $("notice").hidden = !old;
   if (old) $("notice").textContent = "The health check itself has not run for over three hours, so this page may be out of date.";
@@ -155,7 +155,7 @@ async function load() {
   }
 }
 load();
-setInterval(load, 2 * 60 * 1000);   // the check runs every 10 minutes
+setInterval(load, 60 * 1000);   // the check runs every 5 minutes
 </script>
 </body>
 </html>

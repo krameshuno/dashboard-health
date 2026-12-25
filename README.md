@@ -28,7 +28,7 @@ Release dates, weekends, federal holidays, and New York Stock Exchange holidays 
 
 ## How it runs
 
-The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 10 minutes, started by cron-job.org, with GitHub's own schedule every 30 minutes as a backup. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late, so cron-job.org starts the workflow on time. A website outage counts at most once per half hour, so the failure limits mean the same at any check frequency.
+The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 5 minutes, started by cron-job.org, with GitHub's own schedule every 30 minutes as a backup. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late, so cron-job.org starts the workflow on time. A website outage counts at most once per half hour, so the failure limits mean the same at any check frequency.
 
 ## Health collection
 
