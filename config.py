@@ -90,7 +90,7 @@ APPS = [
         "id": "stocks",
         "schedule": [("*/30 8-18 * * 1-5", "ET"), ("* 13-21 * * 1-5", "UTC"), ("*/5 0-12 * * 1-5", "UTC")],
         "name": "Stock Indices",
-        "url": "https://krameshuno.github.io/stock-indices-dashboard/",
+        "url": "https://world-stock-indices.web.app/",
         "repo": "stock-indices-dashboard",
         "marker": "Stock Indices Dashboard",
         "workflows": [("update_data.yml", "Data update", 26, True)],

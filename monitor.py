@@ -264,10 +264,11 @@ class Check:
         if len(saved) < config.STOCK_INDEX_COUNT:
             self.source("Number of indices", str(len(saved)), False, f"All {config.STOCK_INDEX_COUNT}", "count")
         if html is not None:
-            page = max(d for d, _ in newest(get(self.app["url"] + "data/indices.csv").text).values())
+            # The site says what it holds in one small file, which saves downloading all its data.
+            page = get(self.app["url"] + "version.json").json()["data_through"]
             repo = max(d for d, _ in saved.values())
             days_behind = (datetime.fromisoformat(repo) - datetime.fromisoformat(page)).days
-            # GitHub Pages can publish a new day a few minutes after it is committed.
+            # A new day can be committed just after this run published the page.
             self.page_matches(days_behind <= 0 or (days_behind == 1 and repo == str(self.today)), page, repo)
         self.attempt("live prices", self.live_prices)
 
@@ -306,6 +307,9 @@ class Check:
     # -------------------------------------------------------------- all of it
     def run(self) -> None:
         html = self.site()
+        # The workflow lists dashboards it could not publish just before this check.
+        if self.app["id"] in os.environ.get("NOT_PUBLISHED", "").split(","):
+            self.fail_half_hourly("firebase", "publish", "Publishing to Firebase failed", "The page keeps its last version")
         self.attempt("update runs", self.updates)
         self.attempt("data", lambda: getattr(self, f"data_{self.app['data']}")(html))
 
