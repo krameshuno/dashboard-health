@@ -76,7 +76,13 @@ class Check:
         self.runs_read = False
         self.result = {"id": app["id"], "name": app["name"], "url": app["url"],
                        "repo_url": f"https://github.com/{config.OWNER}/{app['repo']}",
-                       "site": {}, "updates": [], "data": [], "publish": {}, "unknown": []}
+                       "site": {}, "updates": [], "data": [], "publish": {}, "unknown": [],
+                       "last_update": None, "next_updates": rules.next_times(app["schedule"], now)}
+
+    def updated(self, when: datetime | None) -> None:
+        """Remember the newest time this dashboard's data was updated."""
+        if when and iso(when) > (self.result["last_update"] or ""):
+            self.result["last_update"] = iso(when)
 
     def fail(self, key: str, kind: str, what: str, detail: str = "", when: str | None = None, url: str = "") -> None:
         event_id = f"{self.app['id']}-{key}"
@@ -152,6 +158,9 @@ class Check:
                     self.fail_daily(f"late-{file}", "update", f"{label} has stopped", detail)
             self.result["updates"].append({"label": label, "last_success": iso(last) if last else None, "failed": len(failed),
                                            "late": late, "url": f"https://github.com/{config.OWNER}/{repo}/actions/workflows/{file}"})
+        # The first workflow is the one that updates the data.
+        first = self.result["updates"][0]["last_success"]
+        self.updated(parse_time(first) if first else None)
         self.runs_read = True
 
     def failed_run(self, run: dict, label: str, count: int = 1) -> None:
@@ -266,6 +275,7 @@ class Check:
         limit = rules.live_prices_limit(self.now)
         live = get(config.STOCK_LIVE_URL).json()
         checked = parse_time(live["checkedAt"])
+        self.updated(checked)
         minutes = (datetime.now(UTC) - checked).total_seconds() / 60
         kept = [n.split(":")[0] for n in live.get("notes", []) if "keeping the last saved price" in n]
         current = None if limit is None else minutes <= limit and len(live["quotes"]) >= config.STOCK_INDEX_COUNT

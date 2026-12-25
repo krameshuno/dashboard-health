@@ -39,6 +39,43 @@ def in_window(events: list[dict], now: datetime) -> list[dict]:
     return sorted((e for e in events if start < parse_time(e["time"]) <= now), key=lambda e: e["time"], reverse=True)
 
 
+# --------------------------------------------------------------- when is the next update?
+def _cron_values(field: str, low: int, high: int) -> set[int]:
+    """The numbers one cron field stands for: '*', '*/5', '8-18', '1-5', '0,30'."""
+    values: set[int] = set()
+    for part in field.split(","):
+        span, _, step = part.partition("/")
+        first, _, last = span.partition("-")
+        start, end = (low, high) if span == "*" else (int(first), int(last or first))
+        values.update(range(start, end + 1, int(step or 1)))
+    return values
+
+
+def next_times(schedule: list[tuple[str, str]], now: datetime, at_least: int = 3, minutes: int = 20) -> list[str]:
+    """The next update times: at least `at_least`, and all in the next `minutes`, so the list
+    lasts until the next health check. Schedules use minute, hour, and weekday only."""
+    zones = {"ET": ET, "UTC": UTC}
+    rules = []
+    for line, zone in schedule:
+        minute, hour, day, month, weekday = line.split()
+        if (day, month) != ("*", "*"):
+            raise ValueError(f"Only minute, hour and weekday are supported: {line}")
+        rules.append((_cron_values(minute, 0, 59), _cron_values(hour, 0, 23),
+                      {d % 7 for d in _cron_values(weekday, 0, 7)}, zones[zone]))
+    found: list[str] = []
+    t = now.astimezone(UTC).replace(second=0, microsecond=0)
+    for _ in range(8 * 24 * 60):
+        t += timedelta(minutes=1)
+        if len(found) >= at_least and t > now + timedelta(minutes=minutes):
+            break
+        for minutes_ok, hours_ok, days_ok, zone in rules:
+            local = t.astimezone(zone)
+            if local.minute in minutes_ok and local.hour in hours_ok and local.isoweekday() % 7 in days_ok:
+                found.append(iso(t))
+                break
+    return found
+
+
 def half_hour(when: datetime) -> str:
     """The half hour a time falls in, as an id: 20261225T0630."""
     when = when.astimezone(UTC)

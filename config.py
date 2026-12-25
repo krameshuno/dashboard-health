@@ -39,9 +39,13 @@ BUFFETT_SOURCES = [
     ("damodaran_industries", "Industry averages (Damodaran)", "on_publish", None),
 ]
 
+# "schedule" lists when each dashboard's updates start, as cron lines with their time zone. They
+# mirror the jobs on cron-job.org (and the Cloudflare timer for live stock prices) and only
+# feed the "next update" times on the pages. If you change a timer there, change it here too.
 APPS = [
     {
         "id": "afise",
+        "schedule": [("50 * * * *", "ET")],
         "name": "BSU Enrollment",
         "url": "https://afise-enrollment.web.app/",
         "repo": "bsu-enrollment-dashboard",
@@ -58,6 +62,7 @@ APPS = [
     },
     {
         "id": "econ",
+        "schedule": [("15 * * * 1-5", "ET"), ("5 18 * * 1-5", "ET")],
         "name": "Econ",
         "url": "https://useconomy.web.app/",
         "repo": "econ-dashboard",
@@ -70,6 +75,7 @@ APPS = [
     },
     {
         "id": "buffett",
+        "schedule": [("50 * * * 1-5", "ET")],
         "name": "Buffett",
         "url": "https://buffett-value-check.web.app/",
         "repo": "buffett-dashboard",
@@ -82,6 +88,7 @@ APPS = [
     },
     {
         "id": "stocks",
+        "schedule": [("*/30 8-18 * * 1-5", "ET"), ("* 13-21 * * 1-5", "UTC"), ("*/5 0-12 * * 1-5", "UTC")],
         "name": "Stock Indices",
         "url": "https://krameshuno.github.io/stock-indices-dashboard/",
         "repo": "stock-indices-dashboard",
@@ -91,6 +98,7 @@ APPS = [
     },
     {
         "id": "nrp",
+        "schedule": [("*/5 * * * *", "ET")],
         "name": "NRP GPU",
         "url": "https://checkavailgpus.web.app/",
         "repo": "nrp-gpu-dashboard",

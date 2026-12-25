@@ -89,6 +89,13 @@ function ago(t) {
   const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000));
   return m < 1 ? "just now" : m < 60 ? `${plural(m, "minute")} ago` : m < 2880 ? `${plural(Math.round(m / 60), "hour")} ago` : `${plural(Math.round(m / 1440), "day")} ago`;
 }
+function nextUpdate(app) {
+  const next = (app.next_updates || []).map(t => new Date(t)).find(t => t > Date.now());
+  if (!next) return "Soon";
+  const day = t => t.toLocaleDateString("en-US", {timeZone: "America/New_York", weekday: "short"});
+  const clock = next.toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"});
+  return `${next - Date.now() > 12 * 3600000 || day(next) !== day(new Date()) ? day(next) + " " : ""}${clock} ET`;
+}
 function link(url, text) { return url ? el("a", {href: url}, text) : document.createTextNode(text); }
 
 function bars(app, tallest) {
@@ -107,7 +114,8 @@ function card(app, tallest) {
   const better = {healthy: "", warning: "Healthy again ", critical: "Back to Warning "}[app.status];
   const facts = el("dl", {},
     el("dt", {}, "Website"), el("dd", {}, app.site.up ? "Up" + (app.site.ms ? ` (${(app.site.ms / 1000).toFixed(1)} s)` : "") : `Down: ${app.site.problem}`),
-    el("dt", {}, "Last good update"), el("dd", {}, main && main.last_success ? link(main.url, ago(main.last_success)) : "Could not check"),
+    el("dt", {}, "Last good update"), el("dd", {}, main && main.last_success ? link(main.url, ago(app.last_update || main.last_success)) : "Could not check"),
+    el("dt", {}, "Next update"), el("dd", {}, nextUpdate(app)),
     el("dt", {}, "Data sources current"), el("dd", {}, judged.length ? `${current.length} of ${judged.length}` : "Could not check"),
     el("dt", {}, "Page shows newest data"), el("dd", {}, app.publish.current === undefined ? "Could not check" : app.publish.current ? "Yes" : `No, it shows ${app.publish.shown}`));
   const table = el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Source"), el("th", {}, "Newest data"), el("th", {}, "Expected"), el("th", {}, "Status"))),

@@ -67,3 +67,14 @@ def test_frequent_failures_count_by_half_hour():
     groups = rules.busy_half_hours([run(m) for m in (59, 2, 31, 32, 33, 40)], 3)     # one alone at :02
     assert [[r["id"] for r in g] for g in groups] == [[31, 32, 33, 40, 59]]
     assert rules.half_hour(datetime(2026, 12, 25, 6, 29, tzinfo=timezone.utc)) == "20261225T0600"
+
+
+def test_next_times():
+    at = lambda *a: datetime(*a, tzinfo=timezone.utc)
+    hourly = [("15 * * * 1-5", "ET"), ("5 18 * * 1-5", "ET")]
+    assert rules.next_times(hourly, at(2026, 12, 25, 7, 20))[0] == "2026-12-25T08:15:00Z"
+    assert rules.next_times(hourly, at(2026, 12, 25, 22, 20))[:2] == ["2026-12-25T23:05:00Z", "2026-12-25T23:15:00Z"]
+    assert rules.next_times(hourly, at(2026, 12, 26, 12, 0))[0] == "2026-12-28T05:15:00Z"      # Saturday: Monday, 12:15 a.m. ET
+    assert rules.next_times([("*/5 * * * *", "ET")], at(2026, 12, 25, 7, 20, 30)) == [
+        "2026-12-25T07:25:00Z", "2026-12-25T07:30:00Z", "2026-12-25T07:35:00Z", "2026-12-25T07:40:00Z"]
+    assert rules.next_times([("*/30 8-18 * * 1-5", "ET")], at(2026, 12, 25, 7, 20))[0] == "2026-12-25T13:00:00Z"

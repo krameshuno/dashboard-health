@@ -32,6 +32,10 @@ The NRP GPU dashboard updates every 5 minutes, so it is counted by half hour. A 
 
 The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 5 minutes, started by cron-job.org, with GitHub's own schedule every 30 minutes as a backup. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late, so cron-job.org starts the workflow on time. A website outage counts at most once per half hour, so the failure limits mean the same at any check frequency.
 
+## Last and next update
+
+Each dashboard's `last_update` and `next_updates` in `data.json` feed the times on the links page and the health page. The next times come from the `schedule` lines in `config.py`, which mirror the jobs on cron-job.org. If you change a job there, change its line here too.
+
 ## Health collection
 
 History is kept in Cloud Firestore, project `krameshuno-dashboards`, closed to the public.
