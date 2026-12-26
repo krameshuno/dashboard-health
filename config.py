@@ -98,15 +98,16 @@ APPS = [
     },
     {
         "id": "nrp",
-        "schedule": [("*/5 * * * *", "ET")],
+        # The page's live list comes from the nrp-gpus-live Cloudflare relay; the workflow only publishes
+        # the daily backup copy (data.json), at 7:23 AM ET.
+        "schedule": [("23 7 * * *", "ET")],
         "name": "NRP GPU",
         "url": "https://checkavailgpus.web.app/",
         "repo": "nrp-gpu-dashboard",
         "marker": "NRP GPUs available now",
         # Its workflow lives in the repository that holds the Firebase secret.
         "workflow_repo": "krameshuno.github.io",
-        "frequent": True,       # failed runs are counted by half hour, see BLIP_RUNS
-        "workflows": [("nrp_gpus.yml", "GPU list update", None, False)],
+        "workflows": [("nrp_gpus.yml", "Daily GPU backup copy", 26, False)],
         "data": "nrp",
     },
 ]
@@ -117,4 +118,6 @@ STOCK_INDEX_COUNT = 8
 # An update that fails once is replaced a few minutes later, so for frequently updated dashboards a
 # half hour counts as one failure when at least this many of its runs failed.
 BLIP_RUNS = 3
-NRP_LIMIT_MINUTES = 15      # the list is late when it is older than this
+NRP_LIVE_URL = "https://nrp-gpus-live.sriram882004.workers.dev/gpus"   # the page's live list (10-second cache)
+NRP_LIVE_LIMIT_MINUTES = 2      # the relay answers with at most 10-second-old data
+NRP_BACKUP_LIMIT_HOURS = 26     # data.json is now published once a day as a backup

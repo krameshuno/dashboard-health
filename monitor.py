@@ -286,23 +286,35 @@ class Check:
             self.fail_daily("live-kept", "data", "Live prices missing for some indices", ", ".join(kept))
 
     def data_nrp(self, html: str | None) -> None:
-        """The GPU list is published every 5 minutes, so its age says whether updates arrive. When
-        NRP itself does not answer, the runs still succeed and only the age gives it away."""
-        live = get(self.app["url"] + "data.json", headers={"Cache-Control": "no-cache"}).json()
-        checked = parse_time(live["checked_at"])
-        minutes = (datetime.now(UTC) - checked).total_seconds() / 60
-        shown = f"{checked.astimezone(ET):%Y-%m-%d %H:%M} ET"
-        fresh = minutes <= config.NRP_LIMIT_MINUTES
-        self.result["data"].append({"label": "Free GPU list", "latest": shown, "current": fresh,
-                                    "expected": f"Within {config.NRP_LIMIT_MINUTES} minutes"})
+        """The page shows a live list from the nrp-gpus-live Cloudflare relay (10-second cache), so its age
+        says whether NRP is answering. The site's own data.json is now a once-a-day backup copy."""
+        try:
+            live = get(config.NRP_LIVE_URL).json()
+            checked = parse_time(live["checked_at"])
+            minutes = (datetime.now(UTC) - checked).total_seconds() / 60
+            fresh = minutes <= config.NRP_LIVE_LIMIT_MINUTES
+            shown = f"{checked.astimezone(ET):%Y-%m-%d %H:%M:%S} ET"
+        except Exception as error:   # the relay is down or NRP did not answer it
+            live, fresh, shown = None, False, f"no answer ({type(error).__name__})"
+        self.result["data"].append({"label": "Live GPU list (Cloudflare relay)", "latest": shown, "current": fresh,
+                                    "expected": f"Within {config.NRP_LIVE_LIMIT_MINUTES} minutes"})
         if not fresh:
-            self.fail_half_hourly("half", "data", "Free GPU list: data is late", f"Newest is {shown}")
-        idle = live["gpus_free"] + sum(live["not_usable"].values())
+            self.fail_half_hourly("half", "data", "Live GPU list: not answering", f"Relay: {shown}. The page falls back to the daily copy.")
+        backup = get(self.app["url"] + "data.json", headers={"Cache-Control": "no-cache"}).json()
+        b_at = parse_time(backup["checked_at"])
+        b_fresh = (datetime.now(UTC) - b_at).total_seconds() / 3600 <= config.NRP_BACKUP_LIMIT_HOURS
+        b_shown = f"{b_at.astimezone(ET):%Y-%m-%d %H:%M} ET"
+        self.result["data"].append({"label": "Daily backup copy (data.json)", "latest": b_shown, "current": b_fresh,
+                                    "expected": f"Within {config.NRP_BACKUP_LIMIT_HOURS} hours"})
+        if not b_fresh:
+            self.fail_daily("nrp-backup", "data", "GPU backup copy is late", f"Newest is {b_shown}")
+        doc = live or backup
+        idle = doc["gpus_free"] + sum(doc["not_usable"].values())
         self.result["data"].append({"label": "Idle GPUs found on NRP", "latest": str(idle), "current": idle > 0, "expected": "More than 0"})
         if fresh and not idle:
             self.fail_half_hourly("half", "data", "The GPU list is empty", "NRP answered without any idle GPUs")
-        # The page reads this same file, so a fresh file is a fresh page.
-        self.result["publish"] = {"current": fresh, "shown": shown, "collected": shown}
+        # Visitors see the live list when the relay answers, and the backup copy otherwise.
+        self.result["publish"] = {"current": fresh or b_fresh, "shown": shown if fresh else b_shown, "collected": shown if fresh else b_shown}
 
     # -------------------------------------------------------------- all of it
     def run(self) -> None:
