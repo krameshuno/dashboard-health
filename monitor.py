@@ -321,7 +321,60 @@ class Check:
         self.result["publish"] = {"current": fresh or b_fresh, "shown": shown if fresh else b_shown, "collected": shown if fresh else b_shown}
 
     # -------------------------------------------------------------- all of it
+    def records(self) -> None:
+        """A job that reports its runs to Firestore: one 'submitted' record is expected each day."""
+        cfg = self.app["records"]
+        key = os.environ.get(cfg["secret"], "").strip()
+        if not key:
+            self.result["unknown"].append(f"records (add the {cfg['secret']} secret)")
+            return
+        import firebase_admin
+        from firebase_admin import credentials, firestore
+        from google.cloud.firestore_v1.base_query import FieldFilter
+        name = f"records-{self.app['id']}"
+        try:
+            fb = firebase_admin.get_app(name)
+        except ValueError:
+            fb = firebase_admin.initialize_app(credentials.Certificate(json.loads(key)), name=name)
+        start = max(datetime.fromisoformat(cfg["since"]).date(), self.today - timedelta(days=config.WINDOW_DAYS - 1))
+        docs = (firestore.client(fb).collection(cfg["collection"])
+                .where(filter=FieldFilter("transactionDate", ">=", start.isoformat())).stream())
+        submitted: dict[str, str] = {}
+        failed = 0
+        for doc in docs:
+            d = doc.to_dict()
+            day, result, at = d.get("transactionDate", ""), d.get("result", ""), d.get("runAt") or ""
+            if result == "submitted":
+                submitted[day] = max(submitted.get(day, ""), at)
+            elif result in ("stopped", "unknown"):
+                failed += 1
+                what = "Contribution stopped, no money moved" if result == "stopped" else "Contribution result unknown"
+                self.fail(f"rec-{doc.id}", "update", what,
+                          "Check the account's activity page" if result == "unknown" else "The run stopped before Confirm",
+                          when=at or None)
+        # A day contributed late (after the due hour) stops counting as missed.
+        for d in submitted:
+            self.known.pop(f"{self.app['id']}-missing-{d}", None)
+        late = False
+        day = start
+        while day <= self.today:
+            due = datetime(day.year, day.month, day.day, cfg["due_hour"], tzinfo=ET)
+            if day.isoformat() not in submitted and self.now >= due:
+                late = late or day == self.today
+                self.fail(f"missing-{day}", "update", "No contribution recorded",
+                          f"No submitted contribution for {day:%b %-d}", when=iso(due))
+            day += timedelta(days=1)
+        last = max(submitted.values(), default="")
+        self.result["updates"].append({"label": "Daily contribution record", "last_success": last or None,
+                                       "failed": failed, "late": late,
+                                       "url": f"https://github.com/{config.OWNER}/{self.app['repo']}/actions/workflows/{cfg['workflow']}"})
+        self.updated(parse_time(last) if last else None)
+        self.runs_read = True
+
     def run(self) -> None:
+        if self.app.get("records"):
+            self.attempt("records", self.records)
+            return
         if self.job:
             if os.environ.get(self.token):
                 self.attempt("runs", self.updates)

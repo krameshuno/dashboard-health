@@ -146,6 +146,23 @@ JOBS = [
         "workflows": [("daily.yml", "Daily contribution", 26, False)],
     },
     {
+        # Runs on Sriram's own computer (Vestwell blocks GitHub's servers). Each run tells GitHub
+        # how it ended and a workflow saves that in Firestore; the monitor checks for a
+        # "submitted" record every day instead of reading workflow runs.
+        "id": "able",
+        "name": "Maryland ABLE",
+        "repo": "able-contribute",
+        "schedule": [],
+        "workflows": [],
+        "records": {
+            "collection": "able-transaction",
+            "secret": "ABLE_FIREBASE_SERVICE_ACCOUNT",   # service account for able's Firebase project
+            "due_hour": 20,            # a day with no contribution counts as a failure from 8 PM ET
+            "since": "2026-12-29",     # first day checked
+            "workflow": "record.yml",
+        },
+    },
+    {
         "id": "public-buy",
         "name": "Public.com daily buy",
         "repo": "daily-ira-buy",
