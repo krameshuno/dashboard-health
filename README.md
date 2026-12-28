@@ -30,9 +30,9 @@ The NRP GPU dashboard shows a live list from the `nrp-gpus-live` Cloudflare rela
 
 ## Daily contributions and buys
 
-The monitor also watches daily jobs that have no web page: the two Maryland 529 contributions and the Public.com buy (`JOBS` in `config.py`). The same color rule applies. A failed run counts once, and more than 26 hours without a successful run counts once a day. A successful run means the job finished without an error; a buy that skips an account for lack of cash is still a success. The health page is public, so it shows only names, run times, and the step that failed.
+The monitor also watches daily jobs that have no web page: the two Maryland 529 contributions, the NEST 529 contribution, and the Public.com buy (`JOBS` in `config.py`). The same color rule applies. A failed run counts once, and more than 26 hours without a successful run counts once a day. A successful run means the job finished without an error; a buy that skips an account for lack of cash is still a success. The health page is public, so it shows only names, run times, and the step that failed.
 
-Those repositories are private. The monitor reads their runs with the `PRIVATE_RUNS_TOKEN` secret in `krameshuno.github.io`: a fine-grained GitHub token limited to `md529-contribute` and `daily-ira-buy`, with only Actions read access. Without it, or after it expires, the jobs show "Not checked".
+Those repositories are private. The monitor reads their runs with the `PRIVATE_RUNS_TOKEN` secret in `krameshuno.github.io`: a fine-grained GitHub token limited to `md529-contribute`, `nest529-contribute`, and `daily-ira-buy`, with only Actions read access. Without it, or after it expires, the jobs show "Not checked".
 
 ## How it runs
 

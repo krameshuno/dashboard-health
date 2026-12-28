@@ -139,6 +139,13 @@ JOBS = [
         "workflows": [("daily-sriram.yml", "Daily contribution", 26, False)],
     },
     {
+        "id": "nest529",
+        "name": "NEST 529",
+        "repo": "nest529-contribute",
+        "schedule": [("0 11 * * *", "ET")],
+        "workflows": [("daily.yml", "Daily contribution", 26, False)],
+    },
+    {
         "id": "public-buy",
         "name": "Public.com daily buy",
         "repo": "daily-ira-buy",
