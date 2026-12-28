@@ -112,6 +112,34 @@ APPS = [
     },
 ]
 
+# Daily jobs without a web page: only their runs are checked, with the same color rule. Their
+# repositories are private, so reading the runs needs the PRIVATE_RUNS_TOKEN secret (a GitHub
+# token that can only read Actions there). The health page is public: names, run times and the
+# failed step are shown, never amounts or account details.
+JOBS = [
+    {
+        "id": "md529",
+        "name": "Maryland 529",
+        "repo": "md529-contribute",
+        "schedule": [("0 10 * * *", "ET")],
+        "workflows": [("daily.yml", "Daily contribution", 26, False)],
+    },
+    {
+        "id": "md529-sriram",
+        "name": "Maryland 529 (Sriram)",
+        "repo": "md529-contribute",
+        "schedule": [("30 10 * * *", "ET")],
+        "workflows": [("daily-sriram.yml", "Daily contribution", 26, False)],
+    },
+    {
+        "id": "public-buy",
+        "name": "Public.com daily buy",
+        "repo": "daily-ira-buy",
+        "schedule": [("52 10 * * *", "ET")],
+        "workflows": [("daily_buy.yml", "Daily buy", 26, False)],
+    },
+]
+
 STOCK_LIVE_URL = "https://stock-indices-live.sriram882004.workers.dev/quotes"
 STOCK_INDEX_COUNT = 8
 

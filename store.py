@@ -48,7 +48,7 @@ def load_failures(since: str) -> tuple[dict[str, dict], str]:
     try:
         response = requests.get(config.HUB_URL + "health/data.json", timeout=30)
         response.raise_for_status()
-        return {e["id"]: e for a in response.json()["apps"] for e in a["failures"]}, "the published page"
+        return {e["id"]: e for a in response.json()["apps"] + response.json().get("jobs", []) for e in a["failures"]}, "the published page"
     except (requests.RequestException, ValueError, KeyError):
         return {}, "nowhere (first run)"
 
@@ -59,15 +59,16 @@ def save(document: dict, now: datetime) -> bool:
     try:
         db = client()
         batch = db.batch()
-        for app in document["apps"]:
+        everything = document["apps"] + document.get("jobs", [])
+        for app in everything:
             current = {k: v for k, v in app.items() if k != "failures"}
             batch.set(db.collection("health").document(app["id"]), {**current, "checked_at": document["checked_at"]})
             for event in app["failures"]:
                 batch.set(db.collection("health_failures").document(event["id"]), event)
         day = db.collection("health_checks").document(f"{now:%Y-%m-%d}")
         batch.set(day, {"checks": {f"{now:%H%M}": {
-            a["id"]: {"status": a["status"], "failures_5d": a["failures_5d"], "up": a["site"]["up"], "ms": a["site"]["ms"]}
-            for a in document["apps"]}}}, merge=True)
+            a["id"]: {"status": a["status"], "failures_5d": a["failures_5d"], "up": a["site"].get("up"), "ms": a["site"].get("ms")}
+            for a in everything}}}, merge=True)
         batch.commit(timeout=60)
         return True
     except Exception as err:

@@ -25,6 +25,7 @@
   .pill svg { width: 18px; height: 18px; flex: none; }
   .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; min-width: 0; }
+  .group { font-size: 1.3rem; margin: 32px 0 14px; }
   .card.healthy { border-color: var(--healthy); } .card.warning { border-color: var(--warning); } .card.critical { border-color: var(--critical); }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .top h2 { margin: 0; font-size: 1.2rem; }
@@ -60,14 +61,16 @@
   <p class="notice" id="notice" hidden></p>
   <ul class="rule" id="rule"></ul>
   <div class="cards" id="cards"></div>
-  <footer>Failures are website outages, failed or stopped updates, late data, and pages that do not show the newest data. Late data counts once a day, and only after the publisher's normal release date has passed. The NRP GPU list is live (every 10 seconds), so its failures count once per half hour. Code: <a href="https://github.com/krameshuno/dashboard-health">dashboard-health on GitHub</a></footer>
+  <section id="jobs-section" hidden><h2 class="group">Daily contributions and buys</h2><div class="cards" id="jobs"></div></section>
+  <footer>Failures are website outages, failed or stopped updates, late data, and pages that do not show the newest data. Late data counts once a day, and only after the publisher's normal release date has passed. The NRP GPU list is live (every 10 seconds), so its failures count once per half hour. For the daily contributions and buys, a failed run or more than 26 hours without a successful one counts as a failure. Code: <a href="https://github.com/krameshuno/dashboard-health">dashboard-health on GitHub</a></footer>
 </main>
 <script>
-const LABEL = {healthy: "Healthy", warning: "Warning", critical: "Critical"};
+const LABEL = {healthy: "Healthy", warning: "Warning", critical: "Critical", unknown: "Not checked"};
 const ICON = {   // a different shape for each status, so color is never the only cue
   healthy: '<circle cx="9" cy="9" r="8" fill="var(--healthy)"/><path d="M5 9.3l2.7 2.7L13 6.5" fill="none" stroke="#fff" stroke-width="2"/>',
   warning: '<path d="M9 1.2L17.4 16.4H.6z" fill="var(--warning)"/><path d="M9 6.6v4.6M9 12.7v1.8" stroke="#0b0b0b" stroke-width="1.9"/>',
-  critical: '<path d="M5.6.8h6.8l4.8 4.8v6.8l-4.8 4.8H5.6L.8 12.4V5.6z" fill="var(--critical)"/><path d="M6 6l6 6M12 6l-6 6" stroke="#fff" stroke-width="2"/>'
+  critical: '<path d="M5.6.8h6.8l4.8 4.8v6.8l-4.8 4.8H5.6L.8 12.4V5.6z" fill="var(--critical)"/><path d="M6 6l6 6M12 6l-6 6" stroke="#fff" stroke-width="2"/>',
+  unknown: '<circle cx="9" cy="9" r="7" fill="none" stroke="var(--muted)" stroke-width="2"/><path d="M5.5 9h7" stroke="var(--muted)" stroke-width="2"/>'
 };
 const $ = id => document.getElementById(id);
 
@@ -111,8 +114,11 @@ function bars(app, tallest) {
 
 function card(app, tallest) {
   const main = app.updates[0], judged = app.data.filter(d => d.current !== null), current = judged.filter(d => d.current);
-  const better = {healthy: "", warning: "Healthy again ", critical: "Back to Warning "}[app.status];
-  const facts = el("dl", {},
+  const better = {healthy: "", warning: "Healthy again ", critical: "Back to Warning ", unknown: ""}[app.status];
+  const job = !app.url, unread = app.status === "unknown";
+  const facts = job ? el("dl", {},
+    el("dt", {}, "Last good run"), el("dd", {}, app.last_update ? link(main.url, ago(app.last_update)) : unread ? "Could not check" : "None yet"),
+    el("dt", {}, "Next run"), el("dd", {}, nextUpdate(app))) : el("dl", {},
     el("dt", {}, "Website"), el("dd", {}, app.site.up ? "Up" + (app.site.ms ? ` (${(app.site.ms / 1000).toFixed(1)} s)` : "") : `Down: ${app.site.problem}`),
     el("dt", {}, "Last good update"), el("dd", {}, main && main.last_success ? link(main.url, ago(app.last_update || main.last_success)) : "Could not check"),
     el("dt", {}, "Next update"), el("dd", {}, nextUpdate(app)),
@@ -126,8 +132,8 @@ function card(app, tallest) {
       el("td", {}, link(f.url, f.what), f.detail ? el("div", {class: "muted"}, f.detail) : null)))));
   return el("article", {class: `card ${app.status}`, id: app.id},
     el("div", {class: "top"}, el("h2", {}, link(app.url, app.name)), pill(app.status)),
-    el("div", {class: "count"}, el("div", {}, el("b", {}, String(app.failures_5d)), el("span", {class: "muted"}, `${app.failures_5d === 1 ? "failure" : "failures"} in 5 days`)), bars(app, tallest)),
-    el("p", {class: "better muted"}, app.improves_at ? `${better}${when(app.improves_at)} ET if nothing else fails` : "No failures on record"),
+    unread ? null : el("div", {class: "count"}, el("div", {}, el("b", {}, String(app.failures_5d)), el("span", {class: "muted"}, `${app.failures_5d === 1 ? "failure" : "failures"} in 5 days`)), bars(app, tallest)),
+    unread ? null : el("p", {class: "better muted"}, app.improves_at ? `${better}${when(app.improves_at)} ET if nothing else fails` : "No failures on record"),
     facts,
     app.unknown.length ? el("p", {class: "muted"}, `Could not check this time: ${app.unknown.join(", ")}. This does not count as a failure.`) : null,
     app.data.length ? el("details", {}, el("summary", {}, "Data sources"), el("div", {class: "scroll"}, table)) : null,
@@ -136,9 +142,10 @@ function card(app, tallest) {
 
 function render(data) {
   const open = new Set([...document.querySelectorAll("details[open]")].map(d => d.parentNode.id + d.firstChild.textContent));
-  const count = s => data.apps.filter(a => a.status === s).length;
-  const bad = [["critical", "critical"], ["warning", "with warnings"]].filter(([s]) => count(s)).map(([s, words]) => `${count(s)} ${words}`);
-  $("headline").textContent = bad.length ? `Dashboard health: ${bad.join(", ")}` : "All dashboards are healthy";
+  const jobs = data.jobs || [], all = [...data.apps, ...jobs];
+  const count = s => all.filter(a => a.status === s).length;
+  const bad = [["critical", "critical"], ["warning", "with warnings"], ["unknown", "not checked"]].filter(([s]) => count(s)).map(([s, words]) => `${count(s)} ${words}`);
+  $("headline").textContent = bad.length ? `Dashboard health: ${bad.join(", ")}` : jobs.length ? "All dashboards and daily jobs are healthy" : "All dashboards are healthy";
   const fresh = Date.now() - new Date(data.checked_at) < 15 * 60 * 1000;   // runs every 5 minutes
   const nx = new Date(); nx.setSeconds(0, 0); nx.setMinutes(Math.floor(nx.getMinutes() / 5) * 5 + 5);
   const nt = nx.toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"});
@@ -150,8 +157,10 @@ function render(data) {
   if (old) $("notice").textContent = "The health check itself has not run for over three hours, so this page may be out of date.";
   $("rule").replaceChildren(...[["healthy", "no failures"], ["warning", `1 to ${data.critical_above} failures`], ["critical", `more than ${data.critical_above} failures`]]
     .map(([s, text]) => el("li", {}, pill(s), `${text} in ${data.window_days} days`)));
-  const tallest = Math.max(1, ...data.apps.flatMap(a => a.per_day));
+  const tallest = Math.max(1, ...all.flatMap(a => a.per_day));
   $("cards").replaceChildren(...data.apps.map(a => card(a, tallest)));
+  $("jobs").replaceChildren(...jobs.map(a => card(a, tallest)));
+  $("jobs-section").hidden = !jobs.length;
   document.querySelectorAll("details").forEach(d => { d.open = open.has(d.parentNode.id + d.firstChild.textContent); });
 }
 

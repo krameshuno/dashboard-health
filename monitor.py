@@ -7,6 +7,7 @@ For each dashboard it asks four questions:
     update    did any update or publishing run fail, and is the schedule still running?
     data      is each source as new as its publisher allows?
     publish   does the public page show the data that was collected?
+Daily jobs without a page (config.JOBS) get only the update question.
 Every "no" is one failure. rules.status_for turns the last five days of failures into a color.
 
 A check the monitor could not make (for example GitHub did not answer) is "unknown" and
@@ -55,9 +56,9 @@ def get(url: str, tries: int = 3, **kwargs) -> requests.Response:
     raise error
 
 
-def github(path: str, **params) -> dict:
+def github(path: str, token_name: str = "GITHUB_TOKEN", **params) -> dict:
     headers = {"Accept": "application/vnd.github+json"}
-    if token := os.environ.get("GITHUB_TOKEN"):
+    if token := os.environ.get(token_name):
         headers["Authorization"] = f"Bearer {token}"
     return get(f"{API}/repos/{config.OWNER}/{path}", params=params, headers=headers).json()
 
@@ -74,7 +75,10 @@ class Check:
         self.today = now.astimezone(ET).date()
         self.events: dict[str, dict] = {}
         self.runs_read = False
-        self.result = {"id": app["id"], "name": app["name"], "url": app["url"],
+        # Only the private jobs are read with the private token.
+        self.job = "url" not in app
+        self.token = "PRIVATE_RUNS_TOKEN" if self.job else "GITHUB_TOKEN"
+        self.result = {"id": app["id"], "name": app["name"], "url": app.get("url"),
                        "repo_url": f"https://github.com/{config.OWNER}/{app['repo']}",
                        "site": {}, "updates": [], "data": [], "publish": {}, "unknown": [],
                        "last_update": None, "next_updates": rules.next_times(app["schedule"], now)}
@@ -138,7 +142,7 @@ class Check:
             failed: list[dict] = []
             for conclusion in sorted(FAILED):
                 for page in range(1, 11):       # GitHub lists at most 1,000 runs, 100 at a time
-                    found = github(path, status=conclusion, created=f">={since:%Y-%m-%dT%H:%M:%SZ}", per_page=100, page=page)["workflow_runs"]
+                    found = github(path, self.token, status=conclusion, created=f">={since:%Y-%m-%dT%H:%M:%SZ}", per_page=100, page=page)["workflow_runs"]
                     failed += found
                     if len(found) < 100:
                         break
@@ -148,7 +152,7 @@ class Check:
             else:
                 for run in failed:
                     self.failed_run(run, label)
-            good = github(path, status="success", per_page=1)["workflow_runs"]
+            good = github(path, self.token, status="success", per_page=1)["workflow_runs"]
             last = parse_time(good[0]["updated_at"]) if good else None
             late = False
             if limit:
@@ -174,7 +178,7 @@ class Check:
         if not detail:
             detail = "The run stopped before finishing"
             try:
-                jobs = github(f"{repo}/actions/runs/{run['id']}/jobs")["jobs"]
+                jobs = github(f"{repo}/actions/runs/{run['id']}/jobs", self.token)["jobs"]
                 steps = [s["name"] for j in jobs for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
                 if steps:
                     generic = steps[0].startswith("Mark the run failed")
@@ -318,6 +322,12 @@ class Check:
 
     # -------------------------------------------------------------- all of it
     def run(self) -> None:
+        if self.job:
+            if os.environ.get(self.token):
+                self.attempt("runs", self.updates)
+            else:
+                self.result["unknown"].append("runs (the monitor needs a key to read this private repository)")
+            return
         html = self.site()
         # The workflow lists dashboards it could not publish just before this check.
         if self.app["id"] in os.environ.get("NOT_PUBLISHED", "").split(","):
@@ -333,7 +343,9 @@ def summarize(check: Check, now: datetime) -> dict:
               if not (check.runs_read and "-run-" in k)}
     record.update(check.events)
     failures = rules.in_window(list(record.values()), now)
-    return {**check.result, "status": rules.status_for(len(failures)), "failures_5d": len(failures),
+    # A dashboard can still be judged by its page and data; a job that cannot be read cannot.
+    status = "unknown" if check.job and not check.runs_read else rules.status_for(len(failures))
+    return {**check.result, "status": status, "failures_5d": len(failures),
             "per_day": rules.per_day(failures, now), "improves_at": rules.improves_at(failures),
             "failures": failures}
 
@@ -342,20 +354,20 @@ def main(out_file: str) -> int:
     now = datetime.now(UTC)
     since = iso(now - timedelta(days=config.WINDOW_DAYS))
     known, source = store.load_failures(since)
-    apps = []
-    for app in config.APPS:
+    checked = []
+    for app in config.APPS + config.JOBS:
         check = Check(app, now, {k: e for k, e in known.items() if e["app"] == app["id"]})
         check.run()
-        apps.append(summarize(check, now))
-        a = apps[-1]
-        print(f"{a['name']}: {a['status']} ({a['failures_5d']} failures in {config.WINDOW_DAYS} days), "
-              f"site {'up' if a['site']['up'] else 'DOWN'}" + (f", unknown: {', '.join(a['unknown'])}" if a["unknown"] else ""))
+        checked.append(summarize(check, now))
+        a = checked[-1]
+        print(f"{a['name']}: {a['status']} ({a['failures_5d']} failures in {config.WINDOW_DAYS} days)"
+              + ("" if check.job else f", site {'up' if a['site']['up'] else 'DOWN'}") + (f", unknown: {', '.join(a['unknown'])}" if a["unknown"] else ""))
     try:
         hub_up = "dashboards" in get(config.HUB_URL).text.lower()
     except requests.RequestException:
         hub_up = False
     document = {"checked_at": iso(now), "window_days": config.WINDOW_DAYS, "critical_above": config.CRITICAL_ABOVE,
-                "hub_up": hub_up, "apps": apps}
+                "hub_up": hub_up, "apps": checked[:len(config.APPS)], "jobs": checked[len(config.APPS):]}
     saved = store.save(document, now)
     print(f"History read from {source}; health collection {'updated' if saved else 'NOT updated'}.")
     with open(out_file, "w", encoding="utf-8") as handle:

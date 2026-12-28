@@ -28,6 +28,12 @@ Release dates, weekends, federal holidays, and New York Stock Exchange holidays 
 
 The NRP GPU dashboard shows a live list from the `nrp-gpus-live` Cloudflare relay, which refreshes every 10 seconds; its workflow only publishes a backup copy (`data.json`) once a day. A half hour is one failure when the relay did not answer or its list was more than 2 minutes old, or when the list was empty. A late backup copy (more than 26 hours old) or a failed daily run counts once a day. Change this with `NRP_LIVE_LIMIT_MINUTES` and `NRP_BACKUP_LIMIT_HOURS` in `config.py`.
 
+## Daily contributions and buys
+
+The monitor also watches daily jobs that have no web page: the two Maryland 529 contributions and the Public.com buy (`JOBS` in `config.py`). The same color rule applies. A failed run counts once, and more than 26 hours without a successful run counts once a day. A successful run means the job finished without an error; a buy that skips an account for lack of cash is still a success. The health page is public, so it shows only names, run times, and the step that failed.
+
+Those repositories are private. The monitor reads their runs with the `PRIVATE_RUNS_TOKEN` secret in `krameshuno.github.io`: a fine-grained GitHub token limited to `md529-contribute` and `daily-ira-buy`, with only Actions read access. Without it, or after it expires, the jobs show "Not checked".
+
 ## How it runs
 
 The workflow [`firebase_hosting.yml` in krameshuno.github.io](https://github.com/krameshuno/krameshuno.github.io/blob/master/.github/workflows/firebase_hosting.yml) runs every 5 minutes, started by cron-job.org, with GitHub's own schedule every 30 minutes as a backup. It checks out this repository, runs `monitor.py`, and deploys the links page and the health page together to Firebase Hosting. It lives there because a Firebase deploy replaces the whole site and because that repository already holds the `FIREBASE_SERVICE_ACCOUNT` secret. GitHub can start scheduled runs late, so cron-job.org starts the workflow on time. A website outage counts at most once per half hour, so the failure limits mean the same at any check frequency.
