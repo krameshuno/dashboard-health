@@ -354,6 +354,7 @@ def main(out_file: str) -> int:
     now = datetime.now(UTC)
     since = iso(now - timedelta(days=config.WINDOW_DAYS))
     known, source = store.load_failures(since)
+    known = {k: e for k, e in known.items() if k not in config.FALSE_ALARMS}
     checked = []
     for app in config.APPS + config.JOBS:
         check = Check(app, now, {k: e for k, e in known.items() if e["app"] == app["id"]})

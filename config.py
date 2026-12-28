@@ -9,6 +9,12 @@ CRITICAL_ABOVE = 10     # more than this many failures in the window = Critical
 HUB_URL = "https://sriramdashboards.web.app/"
 OWNER = "krameshuno"
 
+# Failures the monitor recorded by its own mistake. They stay in the database but never count.
+FALSE_ALARMS = {
+    # The enrollment page was renamed on Dec 27, 2026; it was up the whole time.
+    "afise-site-20261228T0300", "afise-site-20261228T0330",
+}
+
 # Each source says how to judge whether its newest data is as new as it should be.
 # Limits leave room for normal publication delays and moved release dates.
 #   monthly          the previous month is expected from this day of the month
@@ -49,7 +55,8 @@ APPS = [
         "name": "BSU Enrollment",
         "url": "https://afise-enrollment.web.app/",
         "repo": "bsu-enrollment-dashboard",
-        "marker": "AFISE dashboard",
+        # Part of the page's data, not its title, so renaming the page is not mistaken for an outage.
+        "marker": '"generated":',
         # (workflow file, label, hours allowed since the last success, weekdays only)
         # None = failures count, but there is no fixed schedule to be late for.
         "workflows": [
