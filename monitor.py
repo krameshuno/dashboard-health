@@ -337,13 +337,26 @@ class Check:
         except ValueError:
             fb = firebase_admin.initialize_app(credentials.Certificate(json.loads(key)), name=name)
         start = max(datetime.fromisoformat(cfg["since"]).date(), self.today - timedelta(days=config.WINDOW_DAYS - 1))
-        docs = (firestore.client(fb).collection(cfg["collection"])
-                .where(filter=FieldFilter("transactionDate", ">=", start.isoformat())).stream())
+        tf = cfg.get("time_field")
+        col = firestore.client(fb).collection(cfg["collection"])
+        if tf:
+            first = datetime(start.year, start.month, start.day, tzinfo=ET)
+            docs = col.where(filter=FieldFilter(tf, ">=", first)).stream()
+        else:
+            docs = col.where(filter=FieldFilter("transactionDate", ">=", start.isoformat())).stream()
         submitted: dict[str, str] = {}
         failed = 0
         for doc in docs:
             d = doc.to_dict()
-            day, result, at = d.get("transactionDate", ""), d.get("result", ""), d.get("runAt") or ""
+            if tf:
+                when = d.get(tf)
+                when = parse_time(when) if isinstance(when, str) else when
+                if not when:
+                    continue
+                day, at = when.astimezone(ET).date().isoformat(), iso(when)
+            else:
+                day, at = d.get("transactionDate", ""), d.get("runAt") or ""
+            result = d.get("result", "")
             if result == "submitted":
                 submitted[day] = max(submitted.get(day, ""), at)
             elif result in ("stopped", "unknown"):

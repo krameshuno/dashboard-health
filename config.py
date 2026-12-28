@@ -155,11 +155,12 @@ JOBS = [
         "schedule": [],
         "workflows": [],
         "records": {
-            "collection": "able-transaction",
+            "collection": "runs",      # written by able-contribute's "Record the run in Firebase"
+            "time_field": "time",      # a timestamp; the New York day is worked out from it
             "secret": "ABLE_FIREBASE_SERVICE_ACCOUNT",   # service account for able's Firebase project
             "due_hour": 20,            # a day with no contribution counts as a failure from 8 PM ET
             "since": "2026-12-29",     # first day checked
-            "workflow": "record.yml",
+            "workflow": "firebase.yml",
         },
     },
     {
