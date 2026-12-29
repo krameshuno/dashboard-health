@@ -108,6 +108,30 @@ def per_day(events: list[dict], now: datetime) -> list[int]:
     return counts
 
 
+def hour_key(when: datetime) -> str:
+    """The UTC hour a time falls in, as an id: 20261229T08."""
+    return f"{when.astimezone(UTC):%Y%m%dT%H}"
+
+
+def hour_middle(key: str) -> datetime:
+    return datetime.strptime(key, "%Y%m%dT%H").replace(tzinfo=UTC) + timedelta(minutes=30)
+
+
+def keep_hours(hours: dict[str, int], now: datetime) -> dict[str, int]:
+    """Hourly counts still inside the window (an hour counts by its middle)."""
+    start = now - timedelta(days=WINDOW_DAYS)
+    return {k: n for k, n in sorted(hours.items()) if n and start < hour_middle(k) <= now + timedelta(minutes=30)}
+
+
+def per_day_hours(hours: dict[str, int], now: datetime) -> list[int]:
+    """Hourly counts added up into the same 24-hour stretches as per_day, oldest first."""
+    counts = [0] * WINDOW_DAYS
+    for key, n in keep_hours(hours, now).items():
+        age = int((now - hour_middle(key)).total_seconds() // 86400)
+        counts[WINDOW_DAYS - 1 - min(max(age, 0), WINDOW_DAYS - 1)] += n
+    return counts
+
+
 # --------------------------------------------------------------- is data as new as it should be?
 @lru_cache
 def _federal(year: int):

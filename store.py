@@ -53,6 +53,17 @@ def load_failures(since: str) -> tuple[dict[str, dict], str]:
         return {}, "nowhere (first run)"
 
 
+def load_previous() -> dict:
+    """The last published check, which holds the success counts so far ({} if it can't be read)."""
+    try:
+        response = requests.get(config.HUB_URL + "health/data.json", timeout=30, headers={"Cache-Control": "no-cache"})
+        response.raise_for_status()
+        document = response.json()
+        return document if isinstance(document, dict) else {}
+    except (requests.RequestException, ValueError):
+        return {}
+
+
 def save(document: dict, now: datetime) -> bool:
     if not configured():
         return False
