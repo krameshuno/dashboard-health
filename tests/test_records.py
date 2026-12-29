@@ -66,6 +66,7 @@ def test_submitted_day_is_not_missed(monkeypatch):
                {"result": "success", "runAt": "2026-12-30T15:00:00+00:00"}]
     a = check(monkeypatch, records, now)
     assert a["status"] == "healthy" and a["last_update"] == "2026-12-30T15:00:00Z"
+    assert [r[0] for r in a["updates"][0]["success_runs"]] == ["2026-12-30T15:00:00Z", "2026-12-29T15:00:00Z"]
     assert a["successes_5d"] == 2 and a["last_attempt"] == {"time": "2026-12-30T15:00:00Z", "ok": True}
 
 

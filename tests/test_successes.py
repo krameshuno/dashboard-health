@@ -43,11 +43,14 @@ def test_first_check_reads_the_window(monkeypatch):
     assert a["failures_5d"] == 1
     # the newest run is the 8:00 success, after the 7:00 failure
     assert a["last_attempt"] == {"time": "2026-12-29T08:00:00Z", "ok": True}
+    listed = a["updates"][0]["success_runs"]
+    assert len(listed) == 5 and listed[0][0] == "2026-12-29T08:00:00Z" and listed == sorted(listed, reverse=True)
 
 
 def test_later_checks_keep_older_hours(monkeypatch):
     # The last check knew about 3 older successes; GitHub is only asked about the last hours.
     previous = {"updates": [{"label": "Daily contribution", "success_hours": {"20261226T10": 2, "20261227T10": 1},
+                             "success_runs": [["2026-12-27T10:05:00Z", 3], ["2026-12-26T10:20:00Z", 2], ["2026-12-26T10:05:00Z", 1]],
                              "last_success": "2026-12-27T10:05:00Z"}]}
     runs = [run(NOW - timedelta(minutes=30)), run(NOW - timedelta(hours=2), "failure")]
     calls = []
@@ -60,6 +63,7 @@ def test_later_checks_keep_older_hours(monkeypatch):
     success_reads = [p for p in calls if p.get("status") == "success"]
     assert success_reads[0]["created"] == ">=2026-12-29T06:00:00Z"
     assert a["updates"][0]["last_success"] == "2026-12-29T08:30:00Z"
+    assert [r[0] for r in a["updates"][0]["success_runs"]] == ["2026-12-29T08:30:00Z", "2026-12-27T10:05:00Z", "2026-12-26T10:20:00Z", "2026-12-26T10:05:00Z"]
 
 
 def test_failed_last_attempt(monkeypatch):

@@ -209,6 +209,14 @@ function details(app) {
   const tables = {};
   if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => table(["When (ET)", "What failed"], app.failures.map(f => el("tr", {},
     el("td", {class: "when"}, when(f.time)), el("td", {}, link(f.url, f.what), f.detail ? el("div", {class: "muted"}, f.detail) : null))));
+  // Every successful run in the window, newest first, with a link to the GitHub run where there is one.
+  const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t, label: u.label,
+    url: typeof id === "number" && u.url?.includes("/actions/workflows/") ? u.url.replace(/\/workflows\/.*$/, `/runs/${id}`) : null})))
+    .sort((a, b) => b.t.localeCompare(a.t));
+  if (app.updates.some(u => u.success_runs)) tables[`Successes (${wins.length})`] = () => wins.length
+    ? table(["When (ET)", "What succeeded"], wins.map(w => el("tr", {}, el("td", {class: "when"}, when(w.t)),
+        el("td", {}, link(w.url, w.label === "Daily contribution record" ? "Contribution submitted" : `${w.label} succeeded`)))))
+    : el("p", {class: "muted"}, "No successful runs in the last 5 days.");
   if (app.updates.some(u => u.succeeded !== undefined)) tables["Runs"] = () => table(["Run", "Last success (ET)", "Last attempt", "5-day ok", "5-day failed"], app.updates.map(u => el("tr", {},
     el("td", {}, link(u.url, u.label)), el("td", {class: "when"}, u.last_success ? when(u.last_success) : "None found"),
     el("td", {class: "when" + (u.last_attempt && !u.last_attempt.ok ? " attempt-bad" : "")}, u.last_attempt ? `${u.last_attempt.ok ? "Succeeded" : "Failed"} ${short(u.last_attempt.time)}` : "—"),

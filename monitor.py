@@ -83,6 +83,12 @@ def record_time(doc: dict) -> datetime | None:
     return None
 
 
+def keep_runs(runs: list, now: datetime) -> list:
+    """Successful runs inside the window, newest first, each [time, id]."""
+    start = iso(now - timedelta(days=config.WINDOW_DAYS))
+    return sorted((r for r in runs if start < r[0] <= iso(now + timedelta(minutes=30))), key=lambda r: r[0], reverse=True)
+
+
 class Check:
     """Collects one dashboard's results."""
 
@@ -172,7 +178,7 @@ class Check:
             else:
                 for run in failed:
                     self.failed_run(run, label)
-            hours, last = self.successes(path, label)
+            hours, last, listed = self.successes(path, label)
             if not last:
                 good = github(path, self.token, status="success", per_page=1)["workflow_runs"]
                 last = parse_time(good[0]["updated_at"]) if good else None
@@ -186,27 +192,28 @@ class Check:
                     self.fail_daily(f"late-{file}", "update", f"{label} has stopped", detail)
             self.result["updates"].append({"label": label, "last_success": iso(last) if last else None, "failed": len(failed),
                                            "last_attempt": {"time": iso(attempt), "ok": attempt == last} if attempt else None,
-                                           "succeeded": sum(hours.values()), "success_hours": hours,
+                                           "succeeded": sum(hours.values()), "success_hours": hours, "success_runs": listed,
                                            "late": late, "url": f"https://github.com/{config.OWNER}/{repo}/actions/workflows/{file}"})
         # The first workflow is the one that updates the data.
         first = self.result["updates"][0]["last_success"]
         self.updated(parse_time(first) if first else None)
         self.runs_read = True
 
-    def successes(self, path: str, label: str) -> tuple[dict[str, int], datetime | None]:
-        """Successful runs per hour over the window, and the newest success.
+    def successes(self, path: str, label: str) -> tuple[dict[str, int], datetime | None, list]:
+        """Successful runs per hour over the window, the newest success, and each successful run
+        in the window as [finished, run id], newest first.
 
         The last published check already holds the older hours, so only the last few hours are
         read again (runs that were still going then have finished since). Without it, the whole
         window is read once."""
         before = next((u for u in self.previous.get("updates", []) if u.get("label") == label), {})
-        hours = before.get("success_hours")
+        hours, listed = before.get("success_hours"), before.get("success_runs")
         recent = self.previous_checked and timedelta(0) <= self.now - self.previous_checked < timedelta(hours=6)
-        if hours is not None and recent:
+        if hours is not None and listed is not None and recent:
             start = (self.previous_checked - timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
             hours = {k: n for k, n in hours.items() if k < rules.hour_key(start)}
         else:
-            start, hours = self.now - timedelta(days=config.WINDOW_DAYS), {}
+            start, hours, listed = self.now - timedelta(days=config.WINDOW_DAYS), {}, []
         runs: list[dict] = []
         for page in range(1, 11):
             found = github(path, self.token, status="success", created=f">={start:%Y-%m-%dT%H:%M:%SZ}", per_page=100, page=page)["workflow_runs"]
@@ -219,7 +226,9 @@ class Check:
         newest = max((parse_time(r["updated_at"]) for r in runs), default=None)
         if not newest and before.get("last_success"):
             newest = parse_time(before["last_success"])
-        return rules.keep_hours(hours, self.now), newest
+        fresh = {r["id"] for r in runs}
+        listed = [e for e in listed if e[1] not in fresh] + [[iso(parse_time(r["updated_at"])), r["id"]] for r in runs]
+        return rules.keep_hours(hours, self.now), newest, keep_runs(listed, self.now)
 
     def failed_run(self, run: dict, label: str, count: int = 1) -> None:
         """One failed run, or `count` failed runs in the same half hour, starting with `run`."""
@@ -401,6 +410,7 @@ class Check:
         runs_start = max(datetime.fromisoformat(cfg.get("records_since", cfg["since"])).date(), window_start)
         submitted: dict[str, str] = {}
         hours: dict[str, int] = {}
+        listed: list = []
         attempt: tuple[str, bool] | None = None
         failed = 0
         for doc in firestore.client(fb).collection(cfg["collection"]).stream(timeout=60):
@@ -417,6 +427,7 @@ class Check:
             if result in SUCCESS_RESULTS:
                 submitted[day.isoformat()] = max(submitted.get(day.isoformat(), ""), at)
                 hours[rules.hour_key(when)] = hours.get(rules.hour_key(when), 0) + 1
+                listed.append([at, f"record-{doc.id}"])
             elif result != "practice":       # a practice run moves no money and proves nothing
                 failed += 1
                 what = {"stopped": "Contribution stopped, no money moved",
@@ -442,6 +453,7 @@ class Check:
                                        "failed": failed, "late": late,
                                        "last_attempt": {"time": attempt[0], "ok": attempt[1]} if attempt else None,
                                        "succeeded": sum(hours.values()), "success_hours": hours,
+                                       "success_runs": keep_runs(listed, self.now),
                                        "url": f"https://github.com/{config.OWNER}/{self.app['repo']}/actions/workflows/{cfg['workflow']}"})
         self.updated(parse_time(last) if last else None)
         self.runs_read = True
