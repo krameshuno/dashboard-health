@@ -29,6 +29,12 @@
   .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 14px; }
   .tile { display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--unknown); border-radius: 10px; padding: 16px; min-width: 0; }
   .tile:hover { border-color: var(--link); }
+  /* A dashboard with its own page gets an Open link in the tile's corner (beside the button, not inside it). */
+  .cell { position: relative; display: flex; min-width: 0; }
+  .cell > .tile { flex: 1; }
+  .cell.linked .tile h2 { padding-right: 58px; }
+  .open { position: absolute; top: 14px; right: 14px; font-size: .84rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: nowrap; }
+  .open:hover { border-color: var(--link); text-decoration: none; }
   .healthy { border-left-color: var(--healthy) !important; } .warning { border-left-color: var(--warning) !important; } .critical { border-left-color: var(--critical) !important; }
   .tile h2 { margin: 0; font-size: 1.08rem; line-height: 1.3; }
   .tile .times { font-size: .84rem; color: var(--muted); display: flex; flex-direction: column; }
@@ -174,7 +180,9 @@ function tile(app) {
       attempt ? el("span", {class: attempt.ok ? null : "attempt-bad"}, attempt.ok ? "Last attempt: succeeded" : `Last attempt: failed ${short(attempt.time)}`) : null,
       el("span", {}, `Next ${nextUpdate(app)}`)));
   node.addEventListener("click", () => { history.replaceState(null, "", "#" + app.id); show(app.id); });
-  return node;
+  if (!app.url) return el("div", {class: "cell"}, node);    // daily jobs have no page of their own
+  return el("div", {class: "cell linked"}, node,
+    el("a", {class: "open", href: app.url, target: "_blank", rel: "noopener", title: app.url.replace(/^https:\/\/|\/$/g, ""), "aria-label": `Open ${app.name} in a new tab`}, "Open ↗"));
 }
 
 function facts(app) {
@@ -225,7 +233,7 @@ function details(app) {
   const close = el("button", {class: "close", type: "button"}, "Close");
   close.addEventListener("click", () => $("details").close());
   return [
-    el("div", {class: "top"}, el("h2", {id: "details-title"}, app.name), pill(app.status), app.url ? el("a", {href: app.url}, "Open dashboard") : null, close),
+    el("div", {class: "top"}, el("h2", {id: "details-title"}, app.name), pill(app.status), app.url ? el("a", {href: app.url, target: "_blank", rel: "noopener"}, `Open ${app.url.replace(/^https:\/\/|\/$/g, "")} ↗`) : null, close),
     el("div", {class: "body" + (names.length ? "" : " one")},
       el("div", {},
         unread ? null : el("div", {class: "muted span"}, "Last 5 days"),
