@@ -64,3 +64,7 @@ History is kept in Cloud Firestore, project `krameshuno-dashboards`, closed to t
 ## Maryland ABLE (records in Firestore)
 
 The ABLE contribution runs on Sriram's own computer, so there are no GitHub runs to read. Each run reports its outcome to GitHub, and able-contribute's "Record the run in Firebase" workflow saves it in the `runs` collection. The monitor expects one `submitted` record per New York day: a day without one counts as a failure from 8 PM ET, and every `stopped` or `unknown` record counts as one. The usual 5-day color rule applies. The monitor reads the collection with the `ABLE_FIREBASE_SERVICE_ACCOUNT` secret in krameshuno.github.io (or that repository's own `FIREBASE_SERVICE_ACCOUNT` if both live in the same Firebase project).
+
+## Health badge on each dashboard
+
+`site/badge.js` (served at https://sriramdashboards.web.app/health/badge.js) puts a small status pill in the top-right corner of a dashboard, read from `/health/data.json`. Each dashboard loads it with `<script src="https://sriramdashboards.web.app/health/badge.js" data-app="ID" defer></script>`, where ID is the dashboard's id in `config.py`. Green "Operational" means no failures in 5 days; yellow "Operational, failures reported in last 5 days" means 1 to 10; red "Degraded" means more than 10. Clicking the pill shows the same facts as the dashboard's tile, with a link to its details on the health page.
