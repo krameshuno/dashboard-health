@@ -181,13 +181,14 @@ function facts(app) {
   const main = app.updates[0], judged = app.data.filter(d => d.current !== null), current = judged.filter(d => d.current), last = app.last_update || main?.last_success;
   const row = (name, ...value) => [el("dt", {}, name), el("dd", {}, ...value)];
   const ok_at = main?.last_success || last;
-  const success = ok_at ? link(main?.url, `${clock(ok_at)} (${short(ok_at)})`) : "Could not check";
-  const attempt = app.last_attempt ? el("span", {class: app.last_attempt.ok ? null : "attempt-bad"}, `${app.last_attempt.ok ? "Succeeded" : "Failed"} ${short(app.last_attempt.time)}`) : "Could not check";
+  const success = ok_at ? link(main?.url, clock(ok_at)) : "Could not check";
+  const attempt = app.last_attempt ? el("span", {class: app.last_attempt.ok ? null : "attempt-bad", title: ago(app.last_attempt.time)},
+    app.last_attempt.ok ? "Succeeded" : `Failed ${clock(app.last_attempt.time)}`) : "Could not check";
   if (!app.url) return el("dl", {}, ...row("Last success", success), ...row("Last attempt", attempt), ...row("Next run", nextUpdate(app)));
   return el("dl", {},
     ...row("Website", app.site.up ? "Up" + (app.site.ms ? ` (${(app.site.ms / 1000).toFixed(1)} s)` : "") : `Down: ${app.site.problem}`),
     ...row("Last success", success), ...row("Last attempt", attempt),
-    ...(last && last !== ok_at ? row("Data updated", `${clock(last)} (${short(last)})`) : []), ...row("Next update", nextUpdate(app)),
+    ...(last && last !== ok_at ? row("Data updated", clock(last)) : []), ...row("Next update", nextUpdate(app)),
     ...row("Data sources current", judged.length ? `${current.length} of ${judged.length}` : "Could not check"),
     ...row("Page shows newest data", app.publish.current === undefined ? "Could not check" : app.publish.current ? "Yes" : `No, it shows ${app.publish.shown}`));
 }
