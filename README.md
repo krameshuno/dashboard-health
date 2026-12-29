@@ -16,9 +16,9 @@ Change the limits in `config.py` (`WINDOW_DAYS`, `CRITICAL_ABOVE`).
 
 ## Successes and the last attempt
 
-Each tile also shows when the job last succeeded and whether its last attempt succeeded or failed. The details show successes by day beside failures by day (each row on its own scale), and a Runs tab with every workflow's last success, last attempt and 5-day counts. Successes are successful GitHub Actions runs (or submitted contribution records for Maryland ABLE). To stay well inside GitHub's request limit, each check re-reads only the last few hours of successful runs and keeps the older hourly counts from the last published `data.json`; with no recent copy it reads the whole window once.
+Each tile also shows when the job last succeeded and whether its last attempt succeeded or failed. The details show successes by day beside failures by day (successes in green, failures in red, each row on its own scale), and a Runs tab with every workflow's last success, last attempt and 5-day counts. Successes are successful GitHub Actions runs (or submitted contribution records for Maryland ABLE). To stay well inside GitHub's request limit, each check re-reads only the last few hours of successful runs and keeps the older hourly counts from the last published `data.json`; with no recent copy it reads the whole window once.
 
-The page refreshes itself every 30 seconds (pausing in hidden tabs). The Auto-refresh box can change that to 15 seconds, 1 or 5 minutes, or off; the choice is kept in that browser. The check runs every 5 minutes, so faster refreshes only pick up a new check sooner.
+The page refreshes itself every minute (pausing in hidden tabs), which shows each 5-minute check within a minute of it being published. The Auto-refresh box can change that to 15 or 30 seconds, 5 minutes, or off; the choice is kept in that browser. The check runs every 5 minutes, so faster refreshes only pick up a new check sooner.
 
 ## What counts as a failure
 

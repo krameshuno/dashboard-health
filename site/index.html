@@ -6,7 +6,7 @@
 <title>Dashboard Health</title>
 <style>
   /* One screen, no scrolling: small tiles share the window; a click opens the details on top. */
-  :root { --page: #0d1117; --card: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #9aa4af; --link: #58a6ff; --bar: #648fff; --ok-bar: #648fff; --bad-bar: #dc267f;
+  :root { --page: #0d1117; --card: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #9aa4af; --link: #58a6ff; --bar: #648fff; --ok-bar: #24a148; --bad-bar: #da1e28;
           --healthy: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --unknown: #6e7681; }
   * { box-sizing: border-box; }
   body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; margin: 0; background: var(--page); color: var(--ink); line-height: 1.45; }
@@ -86,7 +86,7 @@
   <div><a href="/">← My Dashboards</a></div>
   <h1 id="headline">Dashboard health</h1>
   <p class="muted" id="checked">Loading the latest check…</p>
-  <div class="refresh muted"><label>Auto-refresh <select id="every" aria-label="How often this page refreshes">
+  <div class="refresh muted"><label>Auto-refresh <select id="every" aria-label="How often this page refreshes" title="The check runs every 5 minutes, so 1 minute is enough to see each new one">
     <option value="15">every 15 s</option><option value="30">every 30 s</option><option value="60">every 1 min</option><option value="300">every 5 min</option><option value="0">Off</option>
   </select></label><span id="fetched" aria-live="off"></span></div>
   <p class="notice" id="notice" hidden></p>
@@ -292,9 +292,10 @@ async function load() {
     $("notice").textContent = "The latest health data did not load. The page will try again at the next refresh.";
   } finally { busy = false; tick(); }
 }
-// Auto-refresh: 30 seconds unless changed here (kept in this browser). It pauses in hidden tabs
-// and catches up as soon as the tab is shown again. The check itself runs every 5 minutes.
-let every = 30, timer = null;
+// Auto-refresh: every minute unless changed here (kept in this browser). The check runs every
+// 5 minutes, so a 1-minute refresh shows each new check within a minute of it being published.
+// It pauses in hidden tabs and catches up as soon as the tab is shown again.
+let every = 60, timer = null;
 try { const saved = localStorage.getItem("healthRefresh"); if (saved !== null && $("every").querySelector(`option[value="${saved}"]`)) every = +saved; } catch (e) {}
 $("every").value = String(every);
 function schedule() {
