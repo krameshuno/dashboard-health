@@ -43,6 +43,7 @@
   .body.one { grid-template-columns: minmax(0, 1fr); }
   .count b { font-size: 2.2rem; line-height: 1; font-weight: 600; margin-right: 8px; }
   .counts { display: flex; gap: 22px; }
+  .span { font-size: .8rem; margin-bottom: 2px; }
   .chart { margin-top: 8px; }
   .chart .label { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .chart .label i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
@@ -139,24 +140,23 @@ function nextUpdate(app) {
 function link(url, text) { return url ? el("a", {href: url}, text) : document.createTextNode(text); }
 
 const DAYS = ["4–5 days ago", "3–4 days ago", "2–3 days ago", "1–2 days ago", "Last 24 hours"];
-function bars(counts, word, kind) {
+function bars(counts, word, words, kind) {
   // Each row has its own scale, so a few failures still show beside hundreds of successes.
   const tallest = Math.max(1, ...counts);
-  const box = el("div", {class: `bars ${kind}`, role: "img", "aria-label": `${word}s by day: ` + counts.map((n, i) => `${DAYS[i]}, ${n}`).join("; ")});
+  const box = el("div", {class: `bars ${kind}`, role: "img", "aria-label": `${words} by day: ` + counts.map((n, i) => `${DAYS[i]}, ${n}`).join("; ")});
   counts.forEach((n, i) => {
     const plot = el("div", {class: "plot"}, el("span", {class: "n"}, String(n)));
     if (n) { const bar = el("div", {class: "bar"}); bar.style.height = Math.max(3, 30 * n / tallest) + "px"; plot.append(bar); }
-    box.append(el("div", {class: "day", title: `${DAYS[i]}: ${plural(n, word)}`}, plot, i === 4 ? "24 h" : `−${5 - i} d`));
+    box.append(el("div", {class: "day", title: `${DAYS[i]}: ${n} ${n === 1 ? word : words}`}, plot, i === 4 ? "24 h" : `−${5 - i} d`));
   });
-  return el("div", {class: "chart"}, el("span", {class: "label"}, el("i", {class: kind}), `${word[0].toUpperCase() + word.slice(1)}s by day`), box);
+  return el("div", {class: "chart"}, el("span", {class: "label"}, el("i", {class: kind}), `${words[0].toUpperCase() + words.slice(1)} by day`), box);
 }
-const runWord = app => app.updates[0]?.label === "Daily contribution record" ? "contribution" : "successful run";
 const clock = t => {   // "8:12 AM" today, "Dec 28, 8:12 AM" on other days (New York time)
   const day = d => new Date(d).toLocaleDateString("en-US", {timeZone: "America/New_York"});
   return day(t) === day(Date.now()) ? new Date(t).toLocaleTimeString("en-US", {timeZone: "America/New_York", hour: "numeric", minute: "2-digit"}) : when(t);
 };
 const short = t => ago(t).replace(/ minutes?/, " min").replace(/ hours?/, " h");
-function attemptText(a) { return a ? `${a.ok ? "succeeded" : "failed"} ${short(a.time)}` : null; }
+
 
 const BETTER = {warning: "Healthy again ", critical: "Back to Warning "};
 let latest = null, shown = null, tab = null;     // shown: id of the open tile; tab: its open table
@@ -165,13 +165,13 @@ function tile(app) {
   const last = app.last_update || app.updates[0]?.last_success, unread = app.status === "unknown";
   const ok = app.successes_5d, text = unread ? "" : app.url && !app.site.up ? "website down"
     : `${app.failures_5d ? plural(app.failures_5d, "failure") : "no failures"}${ok === undefined ? "" : `, ${ok} ok`} in 5 days`;
-  const attempt = app.last_attempt;
+  const attempt = app.last_attempt, ok_at = app.updates[0]?.last_success || last;   // the same run as the attempt
   const node = el("button", {class: `tile ${app.status}`, type: "button", id: app.id, "aria-haspopup": "dialog"},
     el("h2", {}, app.name),
     el("span", {class: "state"}, pill(app.status), el("span", {class: "muted"}, text)),
     el("span", {class: "times"},
-      el("span", {}, last ? `Last success ${clock(last)} ET (${short(last)})` : "Last success unknown"),
-      attempt ? el("span", {class: attempt.ok ? null : "attempt-bad"}, `Last attempt ${attemptText(attempt)}`) : null,
+      el("span", {}, ok_at ? `Last success ${clock(ok_at)} (${short(ok_at)})` : "Last success unknown"),
+      attempt ? el("span", {class: attempt.ok ? null : "attempt-bad"}, attempt.ok ? "Last attempt: succeeded" : `Last attempt: failed ${short(attempt.time)}`) : null,
       el("span", {}, `Next ${nextUpdate(app)}`)));
   node.addEventListener("click", () => { history.replaceState(null, "", "#" + app.id); show(app.id); });
   return node;
@@ -180,12 +180,14 @@ function tile(app) {
 function facts(app) {
   const main = app.updates[0], judged = app.data.filter(d => d.current !== null), current = judged.filter(d => d.current), last = app.last_update || main?.last_success;
   const row = (name, ...value) => [el("dt", {}, name), el("dd", {}, ...value)];
-  const success = last ? link(main?.url, `${clock(last)} ET (${short(last)})`) : "Could not check";
-  const attempt = app.last_attempt ? el("span", {class: app.last_attempt.ok ? null : "attempt-bad"}, `${app.last_attempt.ok ? "Succeeded" : "Failed"}, ${clock(app.last_attempt.time)} ET`) : "Could not check";
+  const ok_at = main?.last_success || last;
+  const success = ok_at ? link(main?.url, `${clock(ok_at)} (${short(ok_at)})`) : "Could not check";
+  const attempt = app.last_attempt ? el("span", {class: app.last_attempt.ok ? null : "attempt-bad"}, `${app.last_attempt.ok ? "Succeeded" : "Failed"} ${short(app.last_attempt.time)}`) : "Could not check";
   if (!app.url) return el("dl", {}, ...row("Last success", success), ...row("Last attempt", attempt), ...row("Next run", nextUpdate(app)));
   return el("dl", {},
     ...row("Website", app.site.up ? "Up" + (app.site.ms ? ` (${(app.site.ms / 1000).toFixed(1)} s)` : "") : `Down: ${app.site.problem}`),
-    ...row("Last success", success), ...row("Last attempt", attempt), ...row("Next update", nextUpdate(app)),
+    ...row("Last success", success), ...row("Last attempt", attempt),
+    ...(last && last !== ok_at ? row("Data updated", `${clock(last)} (${short(last)})`) : []), ...row("Next update", nextUpdate(app)),
     ...row("Data sources current", judged.length ? `${current.length} of ${judged.length}` : "Could not check"),
     ...row("Page shows newest data", app.publish.current === undefined ? "Could not check" : app.publish.current ? "Yes" : `No, it shows ${app.publish.shown}`));
 }
@@ -218,18 +220,19 @@ function details(app) {
     if (names.length) panel.replaceChildren(tables[names[at]]());
   }
   pick();
-  const unread = app.status === "unknown", word = runWord(app), hasOk = app.successes_per_day !== undefined;
+  const unread = app.status === "unknown", hasOk = app.successes_per_day !== undefined;
   const close = el("button", {class: "close", type: "button"}, "Close");
   close.addEventListener("click", () => $("details").close());
   return [
     el("div", {class: "top"}, el("h2", {id: "details-title"}, app.name), pill(app.status), app.url ? el("a", {href: app.url}, "Open dashboard") : null, close),
     el("div", {class: "body" + (names.length ? "" : " one")},
       el("div", {},
+        unread ? null : el("div", {class: "muted span"}, "Last 5 days"),
         unread ? null : el("div", {class: "counts"},
-          hasOk ? el("div", {class: "count"}, el("b", {}, String(app.successes_5d)), el("span", {class: "muted"}, `${app.successes_5d === 1 ? word : word + "s"}`)) : null,
-          el("div", {class: "count"}, el("b", {}, String(app.failures_5d)), el("span", {class: "muted"}, `${app.failures_5d === 1 ? "failure" : "failures"} in 5 days`))),
-        unread || !hasOk ? null : bars(app.successes_per_day, word, "ok"),
-        unread ? null : bars(app.per_day, "failure", "bad"),
+          hasOk ? el("div", {class: "count"}, el("b", {}, String(app.successes_5d)), el("span", {class: "muted"}, app.successes_5d === 1 ? "success" : "successes")) : null,
+          el("div", {class: "count"}, el("b", {}, String(app.failures_5d)), el("span", {class: "muted"}, app.failures_5d === 1 ? "failure" : "failures"))),
+        unread || !hasOk ? null : bars(app.successes_per_day, "success", "successes", "ok"),
+        unread ? null : bars(app.per_day, "failure", "failures", "bad"),
         app.improves_at && BETTER[app.status] ? el("p", {class: "better muted"}, `${BETTER[app.status]}${when(app.improves_at)} ET if nothing else fails`) : null,
         facts(app),
         app.unknown.length ? el("p", {class: "better muted"}, `Could not check this time: ${app.unknown.join(", ")}. This does not count as a failure.`) : null),
@@ -253,7 +256,7 @@ function render(data) {
   const bad = [["critical", "critical"], ["warning", "with warnings"], ["unknown", "not checked"]].filter(([s]) => count(s)).map(([s, words]) => `${count(s)} ${words}`);
   $("headline").textContent = bad.length ? `Dashboard health: ${bad.join(", ")}` : "Everything is healthy";
   const fresh = Date.now() - new Date(data.checked_at) < 15 * 60 * 1000;   // runs every 5 minutes
-  $("checked").textContent = `Checked ${ago(data.checked_at)}, every 5 minutes · select a tile for details`;
+  $("checked").textContent = `Checked ${ago(data.checked_at)}, every 5 minutes · times in ET · select a tile for details`;
   $("checked").className = "muted " + (fresh ? "on" : "off");
   $("checked").title = `Last check: ${when(data.checked_at)} ET`;
   const old = Date.now() - new Date(data.checked_at) > 3 * 3600 * 1000;
