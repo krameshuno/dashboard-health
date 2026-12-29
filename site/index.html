@@ -74,6 +74,9 @@
   table { width: 100%; border-collapse: collapse; font-size: .87rem; }
   th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--card); }
+  th .sort { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 500; }
+  th .sort:hover, th .sort.on { color: var(--ink); }
+  th .arrow { font-size: .78rem; color: var(--muted); margin-left: 4px; }
   td.when, td.latest { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .late { font-weight: 600; }
   @media (max-width: 1000px) { .tiles { gap: 10px; } .tile { padding: 12px; } }
@@ -205,17 +208,40 @@ function table(heads, rows) {
   return el("table", {}, el("thead", {}, el("tr", {}, ...heads.map(h => el("th", {}, h)))), el("tbody", {}, ...rows));
 }
 
+// Failures and Successes sort by a column header: When (newest first by default) or What (A to Z).
+// The choice stays while the page is open, through refreshes and other tiles.
+const sorts = {Failures: {col: 0, dir: -1}, Successes: {col: 0, dir: -1}};
+function sortedTable(kind, heads, items, keys, row, redraw) {
+  const s = sorts[kind];
+  const list = [...items].sort((a, b) => {
+    const k = keys[s.col], x = k(a), y = k(b);
+    return (x < y ? -1 : x > y ? 1 : 0) * s.dir || keys[0](b).localeCompare(keys[0](a));
+  });
+  const th = heads.map((h, i) => {
+    const on = s.col === i, arrow = on ? (s.dir < 0 ? (i === 0 ? " ▼ newest first" : " ▼ Z to A") : (i === 0 ? " ▲ oldest first" : " ▲ A to Z")) : " ↕";
+    const b = el("button", {type: "button", class: "sort" + (on ? " on" : ""), title: "Sort by this column"}, h, el("span", {class: "arrow"}, arrow));
+    b.addEventListener("click", () => {
+      if (on) s.dir = -s.dir; else { s.col = i; s.dir = i === 0 ? -1 : 1; }
+      redraw();
+    });
+    return el("th", {"aria-sort": on ? (s.dir < 0 ? "descending" : "ascending") : "none"}, b);
+  });
+  return el("table", {}, el("thead", {}, el("tr", {}, ...th)), el("tbody", {}, ...list.map(row)));
+}
+
 function details(app) {
   const tables = {};
-  if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => table(["When (ET)", "What failed"], app.failures.map(f => el("tr", {},
-    el("td", {class: "when"}, when(f.time)), el("td", {}, link(f.url, f.what), f.detail ? el("div", {class: "muted"}, f.detail) : null))));
+  const redraw = () => pick();
+  if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => sortedTable("Failures", ["When (ET)", "What failed"], app.failures,
+    [f => f.time, f => f.what], f => el("tr", {},
+      el("td", {class: "when"}, when(f.time)), el("td", {}, link(f.url, f.what), f.detail ? el("div", {class: "muted"}, f.detail) : null)), redraw);
   // Every successful run in the window, newest first, with a link to the GitHub run where there is one.
-  const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t, label: u.label,
-    url: typeof id === "number" && u.url?.includes("/actions/workflows/") ? u.url.replace(/\/workflows\/.*$/, `/runs/${id}`) : null})))
-    .sort((a, b) => b.t.localeCompare(a.t));
+  const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t,
+    what: u.label === "Daily contribution record" ? "Contribution submitted" : `${u.label} succeeded`,
+    url: typeof id === "number" && u.url?.includes("/actions/workflows/") ? u.url.replace(/\/workflows\/.*$/, `/runs/${id}`) : null})));
   if (app.updates.some(u => u.success_runs)) tables[`Successes (${wins.length})`] = () => wins.length
-    ? table(["When (ET)", "What succeeded"], wins.map(w => el("tr", {}, el("td", {class: "when"}, when(w.t)),
-        el("td", {}, link(w.url, w.label === "Daily contribution record" ? "Contribution submitted" : `${w.label} succeeded`)))))
+    ? sortedTable("Successes", ["When (ET)", "What succeeded"], wins, [w => w.t, w => w.what],
+        w => el("tr", {}, el("td", {class: "when"}, when(w.t)), el("td", {}, link(w.url, w.what))), redraw)
     : el("p", {class: "muted"}, "No successful runs in the last 5 days.");
   if (app.updates.some(u => u.succeeded !== undefined)) tables["Runs"] = () => table(["Run", "Last success (ET)", "Last attempt", "5-day ok", "5-day failed"], app.updates.map(u => el("tr", {},
     el("td", {}, link(u.url, u.label)), el("td", {class: "when"}, u.last_success ? when(u.last_success) : "None found"),
