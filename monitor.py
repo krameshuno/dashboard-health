@@ -35,6 +35,8 @@ from rules import ET, UTC, iso, parse_time
 RAW = "https://raw.githubusercontent.com"
 API = "https://api.github.com"
 FAILED = {"failure", "timed_out", "startup_failure"}
+# Run records that mean money moved: "submitted" from the local run, "success" from the GitHub run.
+SUCCESS_RESULTS = {"submitted", "success"}
 # Pause between tries, so a short network hiccup is not counted as an outage.
 RETRY_SECONDS = float(os.environ.get("RETRY_SECONDS", "10"))
 
@@ -65,6 +67,20 @@ def github(path: str, token_name: str = "GITHUB_TOKEN", **params) -> dict:
 
 def raw(repo: str, path: str) -> str:
     return get(f"{RAW}/{config.OWNER}/{repo}/main/{path}").text
+
+
+def record_time(doc: dict) -> datetime | None:
+    """When a run record was made: runAt (timestamp or text), else time."""
+    for field in ("runAt", "time"):
+        value = doc.get(field)
+        if isinstance(value, str) and value.strip():
+            try:
+                value = parse_time(value)
+            except ValueError:
+                continue
+        if isinstance(value, datetime):
+            return value if value.tzinfo else value.replace(tzinfo=UTC)
+    return None
 
 
 class Check:
@@ -322,7 +338,13 @@ class Check:
 
     # -------------------------------------------------------------- all of it
     def records(self) -> None:
-        """A job that reports its runs to Firestore: one 'submitted' record is expected each day."""
+        """A job that reports its runs to Firestore: one successful record is expected each day.
+
+        Two writers share the collection: the local run's report (able-contribute firebase.yml)
+        stores runAt as a timestamp, and the GitHub run stores it as text. A range query on
+        runAt only matches one of the two types, so the whole (small) collection is read and
+        filtered here.
+        """
         cfg = self.app["records"]
         key = os.environ.get(cfg["secret"], "").strip()
         if not key:
@@ -330,41 +352,35 @@ class Check:
             return
         import firebase_admin
         from firebase_admin import credentials, firestore
-        from google.cloud.firestore_v1.base_query import FieldFilter
         name = f"records-{self.app['id']}"
         try:
             fb = firebase_admin.get_app(name)
         except ValueError:
             fb = firebase_admin.initialize_app(credentials.Certificate(json.loads(key)), name=name)
-        start = max(datetime.fromisoformat(cfg["since"]).date(), self.today - timedelta(days=config.WINDOW_DAYS - 1))
-        tf = cfg.get("time_field")
-        col = firestore.client(fb).collection(cfg["collection"])
-        if tf:
-            first = datetime(start.year, start.month, start.day, tzinfo=ET)
-            docs = col.where(filter=FieldFilter(tf, ">=", first)).stream()
-        else:
-            docs = col.where(filter=FieldFilter("transactionDate", ">=", start.isoformat())).stream()
+        window_start = self.today - timedelta(days=config.WINDOW_DAYS - 1)
+        # Missed days count from `since`; stopped runs count from `records_since` (or `since`).
+        start = max(datetime.fromisoformat(cfg["since"]).date(), window_start)
+        runs_start = max(datetime.fromisoformat(cfg.get("records_since", cfg["since"])).date(), window_start)
         submitted: dict[str, str] = {}
         failed = 0
-        for doc in docs:
+        for doc in firestore.client(fb).collection(cfg["collection"]).stream(timeout=60):
             d = doc.to_dict()
-            if tf:
-                when = d.get(tf)
-                when = parse_time(when) if isinstance(when, str) else when
-                if not when:
-                    continue
-                day, at = when.astimezone(ET).date().isoformat(), iso(when)
-            else:
-                day, at = d.get("transactionDate", ""), d.get("runAt") or ""
-            result = d.get("result", "")
-            if result == "submitted":
-                submitted[day] = max(submitted.get(day, ""), at)
-            elif result in ("stopped", "unknown"):
+            when = record_time(d)
+            if not when:
+                continue
+            day, at = when.astimezone(ET).date(), iso(when)
+            if day < runs_start or when > self.now:
+                continue
+            result = str(d.get("result", "")).strip().lower()
+            if result in SUCCESS_RESULTS:
+                submitted[day.isoformat()] = max(submitted.get(day.isoformat(), ""), at)
+            elif result != "practice":       # a practice run moves no money and proves nothing
                 failed += 1
-                what = "Contribution stopped, no money moved" if result == "stopped" else "Contribution result unknown"
+                what = {"stopped": "Contribution stopped, no money moved",
+                        "unknown": "Contribution result unknown"}.get(result, f"Contribution run ended: {result or 'no result'}")
                 self.fail(f"rec-{doc.id}", "update", what,
                           "Check the account's activity page" if result == "unknown" else "The run stopped before Confirm",
-                          when=at or None)
+                          when=at)
         # A day contributed late (after the due hour) stops counting as missed.
         for d in submitted:
             self.known.pop(f"{self.app['id']}-missing-{d}", None)
