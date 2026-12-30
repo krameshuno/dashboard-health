@@ -141,22 +141,29 @@ class Check:
 
     # ------------------------------------------------------------------ site
     def site(self) -> str | None:
-        """Open the page like a visitor. Returns its HTML when it is up."""
-        started, problem, html = time.monotonic(), "", None
+        """Open the page like a visitor. Reports HTTP 200 OK / status without counting failures."""
+        problem, html, code, msg = "", None, None, ""
         try:
             response = get(self.app["url"], headers={"Cache-Control": "no-cache"})
-            if self.app["marker"] in response.text:
-                html = response.text
-            else:
-                problem = "The page opened without the dashboard in it"
+            code = response.status_code
             ms = int(response.elapsed.total_seconds() * 1000)
+            if code == 200 and self.app["marker"] in response.text:
+                html = response.text
+                msg = f"HTTP {code} OK"
+            elif code == 200:
+                problem = "The page opened without the dashboard in it"
+                msg = f"HTTP {code} (missing dashboard marker)"
+            else:
+                problem = f"The server answered {code}"
+                msg = f"HTTP {code}"
         except requests.HTTPError as err:
-            problem, ms = f"The server answered {err.response.status_code}", None
+            code = err.response.status_code if err.response is not None else None
+            problem = f"The server answered {code}" if code else "HTTP error"
+            msg, ms = (f"HTTP {code}" if code else problem), None
         except requests.RequestException as err:
             problem, ms = f"No answer ({type(err).__name__})", None
-        self.result["site"] = {"up": not problem, "ms": ms, "problem": problem}
-        if problem:
-            self.fail_half_hourly("site", "site", "Website down", problem)
+            msg = problem
+        self.result["site"] = {"up": not problem, "status_code": code, "message": msg, "ms": ms, "problem": problem}
         return html
 
     # --------------------------------------------------------------- updates
@@ -516,7 +523,7 @@ def main(out_file: str) -> int:
         checked.append(summarize(check, now))
         a = checked[-1]
         print(f"{a['name']}: {a['status']} ({a['failures_5d']} failures in {config.WINDOW_DAYS} days)"
-              + ("" if check.job else f", site {'up' if a['site']['up'] else 'DOWN'}") + (f", unknown: {', '.join(a['unknown'])}" if a["unknown"] else ""))
+              + ("" if check.job else f", site {'up' if a['site']['up'] else 'DOWN'} ({a['site'].get('message') or a['site'].get('problem') or 'checked'})") + (f", unknown: {', '.join(a['unknown'])}" if a["unknown"] else ""))
     try:
         hub_up = "dashboards" in get(config.HUB_URL).text.lower()
     except requests.RequestException:

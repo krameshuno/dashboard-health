@@ -98,7 +98,9 @@
       el("div", { class: "hb-state" }, dot2, TITLE[status] || TITLE.unknown),
       el("dl", {},
         ...row("Failures", failText),
-        ...(app.url && app.site ? row("Website", app.site.up ? "Up" : "Down") : []),
+        ...(app.url && app.site ? row("Website", app.site.up
+          ? (app.site.message || (app.site.status_code ? `HTTP ${app.site.status_code} OK` : "HTTP 200 OK"))
+          : `Down (${app.site.message || app.site.problem || "no answer"})`) : []),
         ...row(app.url ? "Data updated" : "Last run", ago(last)),
         ...row("Health checked", ago(data.checked_at))),
       app.per_day && app.per_day.length ? el("div", {}, el("div", { class: "hb-muted" }, "Failures per day, last 5 days"), bars) : null,

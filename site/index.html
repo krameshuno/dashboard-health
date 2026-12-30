@@ -175,10 +175,13 @@ function tile(app) {
   const ok = app.successes_5d, text = unread ? "" : app.url && !app.site.up ? "website down"
     : `${app.failures_5d ? plural(app.failures_5d, "failure") : "no failures"}${ok === undefined ? "" : `, ${ok} ok`} in 5 days`;
   const attempt = app.last_attempt, ok_at = app.updates[0]?.last_success || last;   // the same run as the attempt
+  const siteMsg = app.url && app.site ? (app.site.message || (app.site.up ? (app.site.status_code ? `HTTP ${app.site.status_code} OK` : "HTTP 200 OK") : (app.site.problem || "Down"))) : "";
   const node = el("button", {class: `tile ${app.status}`, type: "button", id: app.id, "aria-haspopup": "dialog"},
     el("h2", {}, app.name),
     el("span", {class: "state"}, pill(app.status), el("span", {class: "muted"}, text)),
     el("span", {class: "times"},
+      app.url && app.site ? el("span", {class: app.site.up ? null : "attempt-bad"},
+        app.site.up ? `${siteMsg}${app.site.ms ? ` · ${app.site.ms} ms` : ""}` : `Website down · ${siteMsg}`) : null,
       el("span", {}, ok_at ? `Last success ${clock(ok_at)} (${short(ok_at)})` : "Last success unknown"),
       attempt ? el("span", {class: attempt.ok ? null : "attempt-bad"}, attempt.ok ? "Last attempt: succeeded" : `Last attempt: failed ${short(attempt.time)}`) : null,
       el("span", {}, `Next ${nextUpdate(app)}`)));
@@ -197,7 +200,9 @@ function facts(app) {
     app.last_attempt.ok ? "Succeeded" : `Failed ${clock(app.last_attempt.time)}`) : "Could not check";
   if (!app.url) return el("dl", {}, ...row("Last success", success), ...row("Last attempt", attempt), ...row("Next run", nextUpdate(app)));
   return el("dl", {},
-    ...row("Website", app.site.up ? "Up" + (app.site.ms ? ` (${(app.site.ms / 1000).toFixed(1)} s)` : "") : `Down: ${app.site.problem}`),
+    ...row("Website", app.site.up
+      ? `${app.site.message || (app.site.status_code ? `HTTP ${app.site.status_code} OK` : "HTTP 200 OK")}${app.site.ms ? ` (${(app.site.ms / 1000).toFixed(2)} s)` : ""}`
+      : `Down: ${app.site.message || app.site.problem}`),
     ...row("Last success", success), ...row("Last attempt", attempt),
     ...(last && last !== ok_at ? row("Data updated", clock(last)) : []), ...row("Next update", nextUpdate(app)),
     ...row("Data sources current", judged.length ? `${current.length} of ${judged.length}` : "Could not check"),
