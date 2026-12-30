@@ -240,9 +240,12 @@ function details(app) {
   if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => sortedTable("Failures", ["When (ET)", "What failed & reason"], app.failures,
     [f => f.time, f => f.what], f => {
       const why = f.reason || f.detail || "";
+      const logEl = f.log ? el("details", {class: "muted", style: "margin-top:4px"},
+        el("summary", {style: "cursor:pointer"}, "View failure log"),
+        el("pre", {style: "white-space:pre-wrap;font-size:11.5px;margin:4px 0 0;padding:8px;border-radius:6px;background:rgba(127,127,127,0.12);overflow-x:auto"}, f.log)) : null;
       return el("tr", {},
         el("td", {class: "when"}, when(f.time)),
-        el("td", {}, link(f.url, f.what), why ? el("div", {class: "muted"}, `Reason: ${why}`) : null));
+        el("td", {}, link(f.url, f.what), why ? el("div", {class: "muted"}, `Reason: ${why}`) : null, logEl));
     }, redraw);
   // Every successful run in the window, newest first, with a link to the GitHub run where there is one.
   const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t,
