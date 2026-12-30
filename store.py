@@ -42,13 +42,25 @@ def load_failures(since: str) -> tuple[dict[str, dict], str]:
         try:
             from google.cloud.firestore_v1.base_query import FieldFilter
             found = client().collection("health_failures").where(filter=FieldFilter("time", ">=", since)).stream(timeout=60)
-            return {d.id: d.to_dict() for d in found}, "Firestore"
+            out = {}
+            for d in found:
+                item = d.to_dict() or {}
+                why = str(item.get("reason") or item.get("detail") or item.get("what") or "Unknown reason").strip()
+                item["reason"] = why
+                item.setdefault("detail", why)
+                out[d.id] = item
+            return out, "Firestore"
         except Exception as err:
             print(f"::warning::Firestore could not be read ({type(err).__name__}: {err})")
     try:
         response = requests.get(config.HUB_URL + "health/data.json", timeout=30)
         response.raise_for_status()
-        return {e["id"]: e for a in response.json()["apps"] + response.json().get("jobs", []) for e in a["failures"]}, "the published page"
+        out = {}
+        for a in response.json()["apps"] + response.json().get("jobs", []):
+            for e in a["failures"]:
+                why = str(e.get("reason") or e.get("detail") or e.get("what") or "Unknown reason").strip()
+                out[e["id"]] = {**e, "reason": why, "detail": e.get("detail") or why}
+        return out, "the published page"
     except (requests.RequestException, ValueError, KeyError):
         return {}, "nowhere (first run)"
 
@@ -75,7 +87,8 @@ def save(document: dict, now: datetime) -> bool:
             current = {k: v for k, v in app.items() if k != "failures"}
             batch.set(db.collection("health").document(app["id"]), {**current, "checked_at": document["checked_at"]})
             for event in app["failures"]:
-                batch.set(db.collection("health_failures").document(event["id"]), event)
+                why = str(event.get("reason") or event.get("detail") or event.get("what") or "Unknown reason").strip()
+                batch.set(db.collection("health_failures").document(event["id"]), {**event, "reason": why, "detail": event.get("detail") or why})
         day = db.collection("health_checks").document(f"{now:%Y-%m-%d}")
         batch.set(day, {"checks": {f"{now:%H%M}": {
             a["id"]: {"status": a["status"], "failures_5d": a["failures_5d"], "up": a["site"].get("up"), "ms": a["site"].get("ms")}

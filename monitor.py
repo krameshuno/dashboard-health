@@ -114,10 +114,11 @@ class Check:
         if when and iso(when) > (self.result["last_update"] or ""):
             self.result["last_update"] = iso(when)
 
-    def fail(self, key: str, kind: str, what: str, detail: str = "", when: str | None = None, url: str = "") -> None:
+    def fail(self, key: str, kind: str, what: str, detail: str = "", when: str | None = None, url: str = "", reason: str = "") -> None:
         event_id = f"{self.app['id']}-{key}"
+        why = (reason or detail or what).strip()
         self.events[event_id] = {"id": event_id, "app": self.app["id"], "kind": kind, "what": what,
-                                 "detail": detail, "time": when or iso(self.now), "url": url}
+                                 "detail": detail or why, "reason": why, "time": when or iso(self.now), "url": url}
 
     def fail_daily(self, key: str, kind: str, what: str, detail: str = "") -> None:
         """For something that stays wrong: one failure per day, not one per check."""
@@ -244,19 +245,28 @@ class Check:
         key = f"half-{rules.half_hour(parse_time(run['created_at']))}" if self.app.get("frequent") else f"run-{run['id']}"
         repo = self.app.get("workflow_repo", self.app["repo"])
         before = self.known.get(f"{self.app['id']}-{key}", {})
-        detail = before.get("detail") if before.get("kind") == "update" else None
+        prev_detail = before.get("reason") or before.get("detail") if before.get("kind") == "update" else None
+        # Re-query GitHub if we don't have a specific reason yet (avoid sticking on the generic placeholder).
+        detail = prev_detail if prev_detail and prev_detail != "The run stopped before finishing" else None
         if not detail:
-            detail = "The run stopped before finishing"
+            conclusion = str(run.get("conclusion") or "").strip().lower()
+            fallback = {"timed_out": "The run timed out before finishing",
+                        "startup_failure": "The workflow failed to start"}.get(conclusion, "The run stopped before finishing")
+            detail = fallback
             try:
                 jobs = github(f"{repo}/actions/runs/{run['id']}/jobs", self.token)["jobs"]
-                steps = [s["name"] for j in jobs for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
+                steps = [f"{s['name']} ({s.get('conclusion') or 'failed'})" for j in jobs for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
                 if steps:
                     generic = steps[0].startswith("Mark the run failed")
                     detail = "A data source could not be collected" if generic else f"Failed at: {steps[0]}"
+                else:
+                    bad_jobs = [j.get("name") for j in jobs if j.get("conclusion") in FAILED and j.get("name")]
+                    if bad_jobs:
+                        detail = f"Failed job: {bad_jobs[0]}" + (f" ({conclusion})" if conclusion else "")
             except requests.RequestException:
                 pass
         what = f"{label} failed" + (f" {count} times in half an hour" if count > 1 else "")
-        self.fail(key, "update", what, detail, when=run["created_at"], url=run["html_url"])
+        self.fail(key, "update", what, detail, when=run["created_at"], url=run["html_url"], reason=detail)
 
     # ------------------------------------------------------------------ data
     def source(self, label: str, period: str, current: bool | None, expected: str, key: str) -> None:
@@ -439,9 +449,11 @@ class Check:
                 failed += 1
                 what = {"stopped": "Contribution stopped, no money moved",
                         "unknown": "Contribution result unknown"}.get(result, f"Contribution run ended: {result or 'no result'}")
-                self.fail(f"rec-{doc.id}", "update", what,
-                          "Check the account's activity page" if result == "unknown" else "The run stopped before Confirm",
-                          when=at)
+                doc_reason = next((str(d.get(k)).strip() for k in ("reason", "error", "message", "note", "detail", "step", "failure_reason")
+                                   if d.get(k) is not None and str(d.get(k)).strip()), "")
+                fallback = "Check the account's activity page" if result == "unknown" else "The run stopped before Confirm"
+                why = doc_reason or fallback
+                self.fail(f"rec-{doc.id}", "update", what, why, when=at, reason=why)
         # A day contributed late (after the due hour) stops counting as missed.
         for d in submitted:
             self.known.pop(f"{self.app['id']}-missing-{d}", None)
@@ -490,6 +502,9 @@ def summarize(check: Check, now: datetime) -> dict:
               if not (check.runs_read and "-run-" in k)}
     record.update(check.events)
     failures = rules.in_window(list(record.values()), now)
+    for e in failures:
+        if not str(e.get("reason") or "").strip():
+            e["reason"] = str(e.get("detail") or e.get("what") or "Unknown reason").strip()
     # A dashboard can still be judged by its page and data; a job that cannot be read cannot.
     status = "unknown" if check.job and not check.runs_read else rules.status_for(len(failures))
     hours: dict[str, int] = {}

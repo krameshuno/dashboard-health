@@ -237,9 +237,13 @@ function sortedTable(kind, heads, items, keys, row, redraw) {
 function details(app) {
   const tables = {};
   const redraw = () => pick();
-  if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => sortedTable("Failures", ["When (ET)", "What failed"], app.failures,
-    [f => f.time, f => f.what], f => el("tr", {},
-      el("td", {class: "when"}, when(f.time)), el("td", {}, link(f.url, f.what), f.detail ? el("div", {class: "muted"}, f.detail) : null)), redraw);
+  if (app.failures.length) tables[`Failures (${app.failures.length})`] = () => sortedTable("Failures", ["When (ET)", "What failed & reason"], app.failures,
+    [f => f.time, f => f.what], f => {
+      const why = f.reason || f.detail || "";
+      return el("tr", {},
+        el("td", {class: "when"}, when(f.time)),
+        el("td", {}, link(f.url, f.what), why ? el("div", {class: "muted"}, `Reason: ${why}`) : null));
+    }, redraw);
   // Every successful run in the window, newest first, with a link to the GitHub run where there is one.
   const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t,
     what: u.label === "Daily contribution record" ? "Contribution submitted" : `${u.label} succeeded`,
