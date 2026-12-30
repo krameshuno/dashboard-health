@@ -456,6 +456,8 @@ class Check:
                 self.fail(f"rec-{doc.id}", "update", what, why, when=at, reason=why)
                 if d.get("log"):
                     self.events[f"{self.app['id']}-rec-{doc.id}"]["log"] = str(d.get("log"))[:2000]
+                if d.get("html_dump"):
+                    self.events[f"{self.app['id']}-rec-{doc.id}"]["html_dump"] = str(d.get("html_dump"))[:25000]
         # A day contributed late (after the due hour) stops counting as missed.
         for d in submitted:
             self.known.pop(f"{self.app['id']}-missing-{d}", None)

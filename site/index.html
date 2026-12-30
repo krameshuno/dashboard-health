@@ -243,9 +243,12 @@ function details(app) {
       const logEl = f.log ? el("details", {class: "muted", style: "margin-top:4px"},
         el("summary", {style: "cursor:pointer"}, "View failure log"),
         el("pre", {style: "white-space:pre-wrap;font-size:11.5px;margin:4px 0 0;padding:8px;border-radius:6px;background:rgba(127,127,127,0.12);overflow-x:auto"}, f.log)) : null;
+      const htmlEl = f.html_dump ? el("details", {class: "muted", style: "margin-top:4px"},
+        el("summary", {style: "cursor:pointer"}, "View sanitized HTML dump"),
+        el("pre", {style: "white-space:pre-wrap;font-size:11px;margin:4px 0 0;padding:8px;max-height:260px;border-radius:6px;background:rgba(127,127,127,0.12);overflow:auto"}, f.html_dump)) : null;
       return el("tr", {},
         el("td", {class: "when"}, when(f.time)),
-        el("td", {}, link(f.url, f.what), why ? el("div", {class: "muted"}, `Reason: ${why}`) : null, logEl));
+        el("td", {}, link(f.url, f.what), why ? el("div", {class: "muted"}, `Reason: ${why}`) : null, logEl, htmlEl));
     }, redraw);
   // Every successful run in the window, newest first, with a link to the GitHub run where there is one.
   const wins = app.updates.flatMap(u => (u.success_runs || []).map(([t, id]) => ({t,
