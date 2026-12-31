@@ -551,6 +551,11 @@ def main(out_file: str) -> int:
                 "hub_up": hub_up, "apps": checked[:len(config.APPS)], "jobs": checked[len(config.APPS):]}
     saved = store.save(document, now)
     print(f"History read from {source}; health collection {'updated' if saved else 'NOT updated'}.")
+    try:
+        import milvus_sync
+        milvus_sync.sync_document(document, now)
+    except Exception as err:
+        print(f"::warning::NRP Milvus sync skipped ({type(err).__name__}: {err})")
     with open(out_file, "w", encoding="utf-8") as handle:
         json.dump(document, handle, separators=(",", ":"))
     return 0
