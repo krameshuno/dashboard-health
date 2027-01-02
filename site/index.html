@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard Health</title>
-<script>try { var _t = localStorage.getItem("theme"); document.documentElement.dataset.theme = ["liquid","liquid-tinted","glass","charcoal","random","frost","dark","light"].indexOf(_t) >= 0 ? _t : "dark"; } catch (e) { document.documentElement.dataset.theme = "dark"; }</script>
+<script>try { var _t = localStorage.getItem("theme"); document.documentElement.dataset.theme = ["liquid","liquid-tinted","glass","charcoal","random","frost","dark","light"].indexOf(_t) >= 0 ? _t : "random"; } catch (e) { document.documentElement.dataset.theme = "random"; }</script>
 <style>
   /* One screen, no scrolling: small tiles share the window; a click opens the details on top. */
   :root, html[data-theme="dark"] { --page: #0d1117; --card: #161b22; --line: #30363d; --ink: #e6edf3; --muted: #9aa4af; --link: #58a6ff; --bar: #648fff; --ok-bar: #24a148; --bad-bar: #da1e28;
@@ -441,7 +441,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ev
 (function () {
   const sel = $("themeSelect");
   if (!sel) return;
-  const cur = document.documentElement.dataset.theme || "dark";
+  const cur = document.documentElement.dataset.theme || "random";
   sel.value = cur;
   sel.addEventListener("change", () => {
     const t = sel.value;
